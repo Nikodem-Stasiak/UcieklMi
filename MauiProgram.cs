@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using UcieklMi.Services;
+using UcieklMi.ViewModels;
 
 namespace UcieklMi
 {
@@ -21,6 +22,7 @@ namespace UcieklMi
 #endif
             builder.Services.AddSingleton<KomunikacjaSerwis>();
             builder.Services.AddTransient<MainPage>();
+            builder.Services.AddSingleton<MainViewModel>();
             return builder.Build();
         }
     }

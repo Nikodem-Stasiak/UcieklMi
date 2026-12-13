@@ -16,6 +16,21 @@ public partial class MainViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(OdswiezCommand))]
     private bool _isBusy;
 
+    [ObservableProperty]
+    private string _komunikatBledu = string.Empty;
+
+    [ObservableProperty]
+    private int _liczbaPojazdow;
+
+    [ObservableProperty]
+    private string _statusRuchu = "Brak danych";
+
+    [ObservableProperty]
+    private string _radaDlaMieszkanca = "Odśwież dane na głównej zakładce, aby zobaczyć aktualną ocenę ruchu.";
+
+    [ObservableProperty]
+    private Color _kolorStatusu = Colors.Gray;
+
     public MainViewModel(KomunikacjaSerwis serwis)
     {
         _serwis = serwis;
@@ -26,14 +41,60 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(MoznaPobrac))]
     private async Task OdswiezAsync()
     {
+        KomunikatBledu = string.Empty;
+
+        if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+        {
+            KomunikatBledu = "Brak internetu. Sprawdź połączenie i spróbuj ponownie.";
+            return;
+        }
+
         IsBusy = true;
+        try
+        {
+            var lista = await _serwis.PobierzWszystkieAsync();
 
-        var lista = await _serwis.PobierzWszystkieAsync();
+            Pojazdy.Clear();
+            foreach (var pojazd in lista)
+                Pojazdy.Add(pojazd);
 
-        Pojazdy.Clear();
-        foreach (var pojazd in lista)
-            Pojazdy.Add(pojazd);
+            AktualizujOceneRuchu(lista.Count);
+        }
+        catch (HttpRequestException)
+        {
+            KomunikatBledu = "Błąd połączenia z serwerem TTSS. Spróbuj za chwilę.";
+        }
+        catch (TaskCanceledException)
+        {
+            KomunikatBledu = "Przekroczono czas oczekiwania na odpowiedź serwera.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
 
-        IsBusy = false;
+    private void AktualizujOceneRuchu(int liczba)
+    {
+        LiczbaPojazdow = liczba;
+
+        if (liczba < 100)
+        {
+            StatusRuchu = "Niski ruch (poniżej 100 pojazdów)";
+            RadaDlaMieszkanca = "Na mieście kursuje mało pojazdów (pora nocna, weekend lub duże utrudnienia). Wyjdź na przystanek z zapasem czasu.";
+            KolorStatusu = Colors.Red;
+        }
+        else if (liczba < 300)
+        {
+            StatusRuchu = "Standardowy ruch (100–299 pojazdów)";
+            RadaDlaMieszkanca = "Komunikacja kursuje w normalnym trybie. Sprawdź pozycję swojej linii przed wyjściem.";
+            KolorStatusu = Colors.Orange;
+        }
+        else
+        {
+            StatusRuchu = "Wysoka częstotliwość (300+ pojazdów)";
+            RadaDlaMieszkanca = "Szczyt komunikacyjny — na ulicach jest dużo tramwajów i autobusów, więc szybko złapiesz kolejny kurs.";
+            KolorStatusu = Colors.Green;
+        }
     }
 }

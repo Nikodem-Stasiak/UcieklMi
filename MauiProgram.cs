@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using UcieklMi.Services;
 
 namespace UcieklMi
 {
@@ -18,7 +19,8 @@ namespace UcieklMi
 #if DEBUG
     		builder.Logging.AddDebug();
 #endif
-
+            builder.Services.AddSingleton<KomunikacjaSerwis>();
+            builder.Services.AddTransient<MainPage>();
             return builder.Build();
         }
     }

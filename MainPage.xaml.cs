@@ -1,24 +1,25 @@
-﻿namespace UcieklMi
+﻿using UcieklMi.ViewModels;
+
+namespace UcieklMi;
+
+public partial class MainPage : ContentPage
 {
-    public partial class MainPage : ContentPage
+    private readonly MainViewModel _vm;
+
+    public MainPage(MainViewModel vm)
     {
-        int count = 0;
+        InitializeComponent();
+        _vm = vm;
+        BindingContext = _vm;
+    }
 
-        public MainPage()
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+
+        if (_vm.Pojazdy.Count == 0 && _vm.OdswiezCommand.CanExecute(null))
         {
-            InitializeComponent();
-        }
-
-        private void OnCounterClicked(object? sender, EventArgs e)
-        {
-            count++;
-
-            if (count == 1)
-                CounterBtn.Text = $"Clicked {count} time";
-            else
-                CounterBtn.Text = $"Clicked {count} times";
-
-            SemanticScreenReader.Announce(CounterBtn.Text);
+            _vm.OdswiezCommand.Execute(null);
         }
     }
 }

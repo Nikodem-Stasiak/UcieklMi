@@ -23,6 +23,7 @@ namespace UcieklMi
             builder.Services.AddSingleton<KomunikacjaSerwis>();
             builder.Services.AddTransient<MainPage>();
             builder.Services.AddSingleton<MainViewModel>();
+            builder.Services.AddTransient<CoToZnaczyPage>();
             return builder.Build();
         }
     }

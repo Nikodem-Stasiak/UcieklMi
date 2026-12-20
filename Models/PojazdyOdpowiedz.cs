@@ -24,6 +24,8 @@ public record PojazdDto(
     public double? SzerokoscGps => SzerokoscRaw / 3600000.0;
     public double? DlugoscGps => DlugoscRaw / 3600000.0;
 
+    public bool CzyMaLokalizacje => SzerokoscGps.HasValue && DlugoscGps.HasValue;
+
     public string WspolrzedneTekst => !string.IsNullOrWhiteSpace(InfoDodatkowe)
         ? InfoDodatkowe
         : $"LIVE · GPS: {SzerokoscGps:F5}, {DlugoscGps:F5}";

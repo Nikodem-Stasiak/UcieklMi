@@ -1,8 +1,10 @@
-﻿using System.Globalization;
+﻿using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
-using ProtoBuf;
-using TransitRealtime;
 using UcieklMi.Models;
 
 namespace UcieklMi.Services;
@@ -27,14 +29,26 @@ public class KomunikacjaSerwis
 
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _slownikLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, (List<GtfsEntity> Entities, DateTimeOffset Czas)> _ostatniFeed = new();
+
+    private bool _slownikZaladowany;
+    private readonly Dictionary<string, (string Nazwa, double? Lat, double? Lon)> _przystanki = new();
+    private readonly Dictionary<string, string> _linie = new();
+    private readonly Dictionary<string, (string RouteId, string Kierunek)> _kursy = new();
 
     public KomunikacjaSerwis()
     {
-        _http = new HttpClient
+        var handler = new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        };
+
+        _http = new HttpClient(handler)
         {
             Timeout = TimeSpan.FromSeconds(25)
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("UcieklMiApp/1.0");
+        _http.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
     }
 
     // --- 1. WSZYSTKIE POJAZDY LIVE (gdy pole przystanku jest puste) ---
@@ -130,29 +144,35 @@ public class KomunikacjaSerwis
             return new WynikPobierania(posortowane, false, null, $"Odjazdy{dopisekGodziny}: {nazwaPrzystanku}");
         }
 
-        // Dla późniejszych godzin (lub gdy LIVE puste) czytaj pełny rozkład z stop_times.txt w cache ZIP
-        if (odGodziny.HasValue && _slownikZaladowany)
+        // Dla późniejszych godzin LUB gdy LIVE chwilowo nie działa – czytaj pełny rozkład z stop_times.txt w cache ZIP
+        bool bladLive = bladTram != null || bladBus != null;
+        if (_slownikZaladowany && (odGodziny.HasValue || bladLive))
         {
+            var godzinaStart = odGodziny ?? teraz.TimeOfDay;
             var planoweGtfs = await Task.Run(() =>
             {
                 var lista = new List<(int Sekundy, PojazdDto Dto)>();
-                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaT, pasujaceId, odGodziny.Value, "Tramwaj (ROZKŁAD)"));
-                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaA, pasujaceId, odGodziny.Value, "Autobus (ROZKŁAD)"));
+                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaT, pasujaceId, godzinaStart, "Tramwaj (ROZKŁAD)"));
+                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaA, pasujaceId, godzinaStart, "Autobus (ROZKŁAD)"));
                 return lista.OrderBy(x => x.Sekundy).Take(40).Select(x => x.Dto).ToList();
             });
 
             if (planoweGtfs.Count > 0)
             {
+                var komunikat = odGodziny.HasValue
+                    ? "Wyświetlono planowy rozkład GTFS (dane LIVE obejmują tylko najbliższe kursy)."
+                    : "Brak widoku LIVE – wyświetlono aktualny rozkład planowy GTFS.";
+
                 return new WynikPobierania(
                     planoweGtfs,
                     true,
-                    "Wyświetlono planowy rozkład GTFS (dane LIVE obejmują tylko najbliższe kursy).",
+                    komunikat,
                     $"Rozkład{dopisekGodziny}: {nazwaPrzystanku}"
                 );
             }
         }
 
-        if (bladTram == null && bladBus == null)
+        if (!bladLive)
         {
             return new WynikPobierania(
                 [],
@@ -174,32 +194,32 @@ public class KomunikacjaSerwis
     // --- PARSOWANIE GTFS-RT (PROTOBUF) ---
     private async Task<(List<PojazdDto> Lista, string? Blad)> PobierzPozycjeZPlikuAsync(string url, string typ)
     {
-        var (feed, blad) = await PobierzFeedAsync(url);
-        if (blad != null || feed?.Entities is null)
+        var (entities, blad) = await PobierzFeedAsync(url);
+        if (blad != null || entities is null)
             return ([], blad ?? "Pusta odpowiedź");
 
         var wynik = new List<PojazdDto>();
 
-        foreach (var entity in feed.Entities)
+        foreach (var entity in entities)
         {
             var v = entity.Vehicle;
-            if (v?.Position is null) continue;
+            if (v is null || !v.Lat.HasValue || !v.Lon.HasValue) continue;
 
-            var (linia, kierunek) = PobierzNazweLiniiIKierunku(v.Trip?.RouteId, v.Trip?.TripId, v.Vehicle?.Label);
+            var (linia, kierunek) = PobierzNazweLiniiIKierunku(v.RouteId, v.TripId, v.Label);
             var nazwa = string.IsNullOrWhiteSpace(kierunek) ? linia : $"{linia} → {kierunek}";
 
             wynik.Add(new PojazdDto(
-                Id: entity.Id ?? v.Vehicle?.Id ?? Guid.NewGuid().ToString(),
+                Id: entity.Id ?? v.VehicleId ?? Guid.NewGuid().ToString(),
                 LiniaIKierunek: nazwa,
-                SzerokoscRaw: v.Position.Latitude * 3600000.0,
-                DlugoscRaw: v.Position.Longitude * 3600000.0,
-                KierunekStopnie: (int)v.Position.Bearing,
+                SzerokoscRaw: v.Lat.Value * 3600000.0,
+                DlugoscRaw: v.Lon.Value * 3600000.0,
+                KierunekStopnie: (int)(v.Bearing ?? 0),
                 CzyUsuniety: false
             )
             {
                 TypPojazdu = typ,
                 CzyPlanowy = false,
-                InfoDodatkowe = $"LIVE · GPS: {v.Position.Latitude:F5}, {v.Position.Longitude:F5}"
+                InfoDodatkowe = $"LIVE · GPS: {v.Lat.Value:F5}, {v.Lon.Value:F5}"
             });
         }
 
@@ -209,31 +229,31 @@ public class KomunikacjaSerwis
     private async Task<(List<(long CzasUnix, PojazdDto Dto)> Lista, string? Blad)> PobierzOdjazdyZPlikuAsync(
         string url, HashSet<string> stopIds, long minUnix, string typ)
     {
-        var (feed, blad) = await PobierzFeedAsync(url);
-        if (blad != null || feed?.Entities is null)
+        var (entities, blad) = await PobierzFeedAsync(url);
+        if (blad != null || entities is null)
             return ([], blad ?? "Pusta odpowiedź");
 
         var terazUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var wynik = new List<(long, PojazdDto)>();
 
-        foreach (var entity in feed.Entities)
+        foreach (var entity in entities)
         {
             var tu = entity.TripUpdate;
-            if (tu?.StopTimeUpdates is null) continue;
+            if (tu is null || tu.StopTimes.Count == 0) continue;
 
-            foreach (var st in tu.StopTimeUpdates)
+            foreach (var st in tu.StopTimes)
             {
                 if (string.IsNullOrWhiteSpace(st.StopId) || !stopIds.Contains(st.StopId))
                     continue;
 
-                long czasUnix = st.Departure?.Time > 0 ? st.Departure.Time : (st.Arrival?.Time ?? 0);
+                long czasUnix = st.DepartureTime > 0 ? st.DepartureTime : st.ArrivalTime;
                 if (czasUnix < minUnix) continue;
 
                 var zaMinut = (int)Math.Max(0, Math.Round((czasUnix - terazUnix) / 60.0));
                 var godzina = DateTimeOffset.FromUnixTimeSeconds(czasUnix).ToLocalTime().ToString("HH:mm");
                 var czasTekst = zaMinut == 0 ? "Teraz" : $"za {zaMinut} min";
 
-                var (linia, kierunek) = PobierzNazweLiniiIKierunku(tu.Trip?.RouteId, tu.Trip?.TripId, null);
+                var (linia, kierunek) = PobierzNazweLiniiIKierunku(tu.RouteId, tu.TripId, null);
                 var nazwa = string.IsNullOrWhiteSpace(kierunek) ? linia : $"{linia} → {kierunek}";
 
                 double? latRaw = null, lonRaw = null;
@@ -335,26 +355,77 @@ public class KomunikacjaSerwis
         return $"{h:D2}:{m:D2}";
     }
 
-    private async Task<(FeedMessage? Feed, string? Blad)> PobierzFeedAsync(string url)
+    // --- BEZPIECZNE POBIERANIE PROTOBUF (RETRY + CACHE + WŁASNY PARSER GTFS-RT 2.0) ---
+    private async Task<(List<GtfsEntity>? Entities, string? Blad)> PobierzFeedAsync(string url)
     {
-        try
+        string? ostatniBlad = null;
+
+        for (int proba = 0; proba < 3; proba++)
         {
-            await using var stream = await _http.GetStreamAsync(url);
-            var feed = Serializer.Deserialize<FeedMessage>(stream);
-            return (feed, null);
+            try
+            {
+                using var response = await _http.GetAsync(url);
+                if (!response.IsSuccessStatusCode)
+                    throw new HttpRequestException($"Kod HTTP {(int)response.StatusCode}");
+
+                var dane = await response.Content.ReadAsByteArrayAsync();
+                if (dane.Length == 0)
+                    throw new InvalidDataException("Pusty plik");
+
+                // Ochrona przed stroną błędu HTML (np. 502/503)
+                if (dane[0] == (byte)'<')
+                    throw new InvalidDataException("Serwer zwrócił HTML zamiast danych binarnych");
+
+                // Automatyczne rozpakowanie, gdyby serwer wysłał GZip bez nagłówka Content-Encoding
+                if (dane.Length >= 2 && dane[0] == 0x1F && dane[1] == 0x8B)
+                {
+                    using var compressed = new MemoryStream(dane);
+                    using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
+                    using var decompressed = new MemoryStream();
+                    await gzip.CopyToAsync(decompressed);
+                    dane = decompressed.ToArray();
+                }
+
+                var entities = GtfsRtParser.ParseFeed(dane);
+                _ostatniFeed[url] = (entities, DateTimeOffset.UtcNow);
+                return (entities, null);
+            }
+            catch (InvalidDataException) when (proba < 2)
+            {
+                await Task.Delay(700 * (proba + 1));
+            }
+            catch (InvalidDataException)
+            {
+                ostatniBlad = "serwer ZTP aktualizuje plik – spróbuj ponownie za chwilę";
+            }
+            catch (TaskCanceledException)
+            {
+                ostatniBlad = "serwer ZTP nie odpowiedział w wyznaczonym czasie";
+                break;
+            }
+            catch (HttpRequestException ex) when (proba < 2)
+            {
+                ostatniBlad = $"błąd połączenia ({ex.Message})";
+                await Task.Delay(700 * (proba + 1));
+            }
+            catch (HttpRequestException ex)
+            {
+                ostatniBlad = $"błąd połączenia ({ex.Message})";
+            }
+            catch (Exception)
+            {
+                ostatniBlad = "chwilowy problem z odczytem danych ZTP";
+            }
         }
-        catch (TaskCanceledException)
+
+        // Jeśli mamy świeżą kopię z ostatnich 5 minut, użyj jej zamiast pokazywać błąd
+        if (_ostatniFeed.TryGetValue(url, out var zapisany)
+            && DateTimeOffset.UtcNow - zapisany.Czas <= TimeSpan.FromMinutes(5))
         {
-            return (null, "Timeout – serwer ZTP nie odpowiedział");
+            return (zapisany.Entities, null);
         }
-        catch (HttpRequestException ex)
-        {
-            return (null, $"Błąd HTTP: {ex.Message}");
-        }
-        catch (Exception ex)
-        {
-            return (null, $"Błąd odczytu: {ex.Message}");
-        }
+
+        return (null, ostatniBlad ?? "nie udało się pobrać danych");
     }
 
     // --- ŁADOWANIE I CACHE PLIKÓW ZIP ---
@@ -396,35 +467,43 @@ public class KomunikacjaSerwis
             await response.Content.CopyToAsync(fs);
         }
 
-        using var zip = ZipFile.OpenRead(sciezka);
-
-        WczytajCsv(zip, "stops.txt", (kol, pola) =>
+        try
         {
-            var id = PobierzPole(kol, pola, "stop_id");
-            var nazwa = PobierzPole(kol, pola, "stop_name");
-            var latOk = double.TryParse(PobierzPole(kol, pola, "stop_lat"), CultureInfo.InvariantCulture, out var lat);
-            var lonOk = double.TryParse(PobierzPole(kol, pola, "stop_lon"), CultureInfo.InvariantCulture, out var lon);
+            using var zip = ZipFile.OpenRead(sciezka);
 
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(nazwa))
-                _przystanki[id] = (nazwa, latOk ? lat : null, lonOk ? lon : null);
-        });
+            WczytajCsv(zip, "stops.txt", (kol, pola) =>
+            {
+                var id = PobierzPole(kol, pola, "stop_id");
+                var nazwa = PobierzPole(kol, pola, "stop_name");
+                var latOk = double.TryParse(PobierzPole(kol, pola, "stop_lat"), CultureInfo.InvariantCulture, out var lat);
+                var lonOk = double.TryParse(PobierzPole(kol, pola, "stop_lon"), CultureInfo.InvariantCulture, out var lon);
 
-        WczytajCsv(zip, "routes.txt", (kol, pola) =>
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(nazwa))
+                    _przystanki[id] = (nazwa, latOk ? lat : null, lonOk ? lon : null);
+            });
+
+            WczytajCsv(zip, "routes.txt", (kol, pola) =>
+            {
+                var id = PobierzPole(kol, pola, "route_id");
+                var numer = PobierzPole(kol, pola, "route_short_name");
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(numer))
+                    _linie[id] = numer;
+            });
+
+            WczytajCsv(zip, "trips.txt", (kol, pola) =>
+            {
+                var tripId = PobierzPole(kol, pola, "trip_id");
+                var routeId = PobierzPole(kol, pola, "route_id");
+                var kierunek = PobierzPole(kol, pola, "trip_headsign");
+                if (!string.IsNullOrEmpty(tripId))
+                    _kursy[tripId] = (routeId, kierunek);
+            });
+        }
+        catch (InvalidDataException)
         {
-            var id = PobierzPole(kol, pola, "route_id");
-            var numer = PobierzPole(kol, pola, "route_short_name");
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(numer))
-                _linie[id] = numer;
-        });
-
-        WczytajCsv(zip, "trips.txt", (kol, pola) =>
-        {
-            var tripId = PobierzPole(kol, pola, "trip_id");
-            var routeId = PobierzPole(kol, pola, "route_id");
-            var kierunek = PobierzPole(kol, pola, "trip_headsign");
-            if (!string.IsNullOrEmpty(tripId))
-                _kursy[tripId] = (routeId, kierunek);
-        });
+            // Jeśli zapisany ZIP jest uszkodzony, usuń go, żeby kolejna próba pobrała go na nowo
+            try { File.Delete(sciezka); } catch { }
+        }
     }
 
     private static void WczytajCsv(ZipArchive zip, string nazwaPliku, Action<Dictionary<string, int>, string[]> obsluzWiersz)
@@ -538,4 +617,264 @@ public class KomunikacjaSerwis
 
         return wynik.OrderBy(x => x.ZaIle).Select(x => x.Dto).ToList();
     }
-}z
+
+    // --- LEKKI, BEZPIECZNY WĄTKOWO PARSER GTFS-RT 2.0 (BEZ BŁĘDÓW STAREGO PROTOBUF-NET) ---
+    private sealed class GtfsEntity
+    {
+        public string? Id;
+        public GtfsVehicle? Vehicle;
+        public GtfsTripUpdate? TripUpdate;
+    }
+
+    private sealed class GtfsVehicle
+    {
+        public string? TripId;
+        public string? RouteId;
+        public string? VehicleId;
+        public string? Label;
+        public float? Lat;
+        public float? Lon;
+        public float? Bearing;
+    }
+
+    private sealed class GtfsTripUpdate
+    {
+        public string? TripId;
+        public string? RouteId;
+        public List<GtfsStopTime> StopTimes { get; } = [];
+    }
+
+    private sealed class GtfsStopTime
+    {
+        public string? StopId;
+        public long ArrivalTime;
+        public long DepartureTime;
+    }
+
+    private static class GtfsRtParser
+    {
+        public static List<GtfsEntity> ParseFeed(ReadOnlySpan<byte> data)
+        {
+            var list = new List<GtfsEntity>();
+            int pos = 0;
+            bool hasHeader = false;
+
+            while (pos < data.Length)
+            {
+                // ZTP Kraków potrafi zostawiać zerowe bajty (padding) na końcu nadpisanego pliku .pb
+                if (data[pos] == 0)
+                    break;
+
+                try
+                {
+                    var (field, wire) = ReadTag(data, ref pos);
+                    if (field == 1 && wire == 2) // header
+                    {
+                        Skip(data, ref pos, wire);
+                        hasHeader = true;
+                    }
+                    else if (field == 2 && wire == 2) // entity
+                    {
+                        var entityBytes = ReadBytes(data, ref pos);
+                        try
+                        {
+                            list.Add(ParseEntity(entityBytes));
+                        }
+                        catch (InvalidDataException)
+                        {
+                            // Pomiń pojedynczy uszkodzony rekord i czytaj kolejne
+                        }
+                    }
+                    else
+                    {
+                        Skip(data, ref pos, wire);
+                    }
+                }
+                catch (InvalidDataException)
+                {
+                    // Jeśli plik ma już poprawny nagłówek lub wczytane pojazdy, przerwij na uszkodzonym ogonie
+                    if (hasHeader || list.Count > 0)
+                        break;
+                    throw;
+                }
+            }
+            return list;
+        }
+
+        private static GtfsEntity ParseEntity(ReadOnlySpan<byte> data)
+        {
+            var e = new GtfsEntity();
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 1 && wire == 2) e.Id = ReadString(data, ref pos);
+                else if (field == 3 && wire == 2) e.TripUpdate = ParseTripUpdate(ReadBytes(data, ref pos));
+                else if (field == 4 && wire == 2) e.Vehicle = ParseVehicle(ReadBytes(data, ref pos));
+                else Skip(data, ref pos, wire);
+            }
+            return e;
+        }
+
+        private static GtfsVehicle ParseVehicle(ReadOnlySpan<byte> data)
+        {
+            var v = new GtfsVehicle();
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 1 && wire == 2) ParseTrip(ReadBytes(data, ref pos), out v.TripId, out v.RouteId);
+                else if (field == 2 && wire == 2) ParsePosition(ReadBytes(data, ref pos), v);
+                else if (field == 8 && wire == 2) ParseVehicleDescriptor(ReadBytes(data, ref pos), out v.VehicleId, out v.Label);
+                else Skip(data, ref pos, wire);
+            }
+            return v;
+        }
+
+        private static void ParsePosition(ReadOnlySpan<byte> data, GtfsVehicle v)
+        {
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 1 && wire == 5) v.Lat = ReadFloat(data, ref pos);
+                else if (field == 2 && wire == 5) v.Lon = ReadFloat(data, ref pos);
+                else if (field == 3 && wire == 5) v.Bearing = ReadFloat(data, ref pos);
+                else Skip(data, ref pos, wire);
+            }
+        }
+
+        private static GtfsTripUpdate ParseTripUpdate(ReadOnlySpan<byte> data)
+        {
+            var tu = new GtfsTripUpdate();
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 1 && wire == 2) ParseTrip(ReadBytes(data, ref pos), out tu.TripId, out tu.RouteId);
+                else if (field == 2 && wire == 2) tu.StopTimes.Add(ParseStopTime(ReadBytes(data, ref pos)));
+                else Skip(data, ref pos, wire);
+            }
+            return tu;
+        }
+
+        private static GtfsStopTime ParseStopTime(ReadOnlySpan<byte> data)
+        {
+            var st = new GtfsStopTime();
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 2 && wire == 2) st.ArrivalTime = ParseStopTimeEvent(ReadBytes(data, ref pos));
+                else if (field == 3 && wire == 2) st.DepartureTime = ParseStopTimeEvent(ReadBytes(data, ref pos));
+                else if (field == 4 && wire == 2) st.StopId = ReadString(data, ref pos);
+                else Skip(data, ref pos, wire);
+            }
+            return st;
+        }
+
+        private static long ParseStopTimeEvent(ReadOnlySpan<byte> data)
+        {
+            long time = 0;
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 2 && wire == 0) time = (long)ReadVarint(data, ref pos);
+                else Skip(data, ref pos, wire);
+            }
+            return time;
+        }
+
+        private static void ParseTrip(ReadOnlySpan<byte> data, out string? tripId, out string? routeId)
+        {
+            tripId = null;
+            routeId = null;
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 1 && wire == 2) tripId = ReadString(data, ref pos);
+                else if (field == 5 && wire == 2) routeId = ReadString(data, ref pos);
+                else Skip(data, ref pos, wire);
+            }
+        }
+
+        private static void ParseVehicleDescriptor(ReadOnlySpan<byte> data, out string? id, out string? label)
+        {
+            id = null;
+            label = null;
+            int pos = 0;
+            while (pos < data.Length)
+            {
+                var (field, wire) = ReadTag(data, ref pos);
+                if (field == 1 && wire == 2) id = ReadString(data, ref pos);
+                else if (field == 2 && wire == 2) label = ReadString(data, ref pos);
+                else Skip(data, ref pos, wire);
+            }
+        }
+
+        private static (int Field, int Wire) ReadTag(ReadOnlySpan<byte> data, ref int pos)
+        {
+            ulong tag = ReadVarint(data, ref pos);
+            int field = (int)(tag >> 3);
+            int wire = (int)(tag & 0x7);
+            if (field == 0) throw new InvalidDataException("Invalid protobuf field 0");
+            return (field, wire);
+        }
+
+        private static ulong ReadVarint(ReadOnlySpan<byte> data, ref int pos)
+        {
+            ulong result = 0;
+            int shift = 0;
+            while (pos < data.Length && shift < 64)
+            {
+                byte b = data[pos++];
+                result |= (ulong)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0) return result;
+                shift += 7;
+            }
+            throw new InvalidDataException("Truncated varint");
+        }
+
+        private static ReadOnlySpan<byte> ReadBytes(ReadOnlySpan<byte> data, ref int pos)
+        {
+            int len = (int)ReadVarint(data, ref pos);
+            if (len < 0 || pos + len > data.Length)
+                throw new InvalidDataException("Truncated length-delimited field");
+            var slice = data.Slice(pos, len);
+            pos += len;
+            return slice;
+        }
+
+        private static string ReadString(ReadOnlySpan<byte> data, ref int pos) =>
+            Encoding.UTF8.GetString(ReadBytes(data, ref pos));
+
+        private static float ReadFloat(ReadOnlySpan<byte> data, ref int pos)
+        {
+            if (pos + 4 > data.Length) throw new InvalidDataException("Truncated float");
+            float val = BinaryPrimitives.ReadSingleLittleEndian(data.Slice(pos, 4));
+            pos += 4;
+            return val;
+        }
+
+        private static void Skip(ReadOnlySpan<byte> data, ref int pos, int wire)
+        {
+            switch (wire)
+            {
+                case 0: ReadVarint(data, ref pos); break;
+                case 1:
+                    if (pos + 8 > data.Length) throw new InvalidDataException("Truncated 64-bit");
+                    pos += 8;
+                    break;
+                case 2: ReadBytes(data, ref pos); break;
+                case 5:
+                    if (pos + 4 > data.Length) throw new InvalidDataException("Truncated 32-bit");
+                    pos += 4;
+                    break;
+                default:
+                    throw new InvalidDataException($"Unsupported wire type {wire}");
+            }
+        }
+    }
+}

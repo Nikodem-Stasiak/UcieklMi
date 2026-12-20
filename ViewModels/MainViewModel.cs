@@ -20,6 +20,12 @@ public partial class MainViewModel : ObservableObject
     private string _szukanyPrzystanek = string.Empty;
 
     [ObservableProperty]
+    private bool _czyFiltrowacGodzine;
+
+    [ObservableProperty]
+    private TimeSpan _wybranaGodzina = DateTime.Now.TimeOfDay;
+
+    [ObservableProperty]
     private string _naglowekListy = "Pojazdy w Krakowie";
 
     [ObservableProperty]
@@ -49,6 +55,7 @@ public partial class MainViewModel : ObservableObject
     {
         KomunikatBledu = string.Empty;
         var czySzukaPrzystanku = !string.IsNullOrWhiteSpace(SzukanyPrzystanek);
+        TimeSpan? godzina = CzyFiltrowacGodzine ? WybranaGodzina : null;
 
         if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
         {
@@ -56,16 +63,25 @@ public partial class MainViewModel : ObservableObject
             NaglowekListy = czySzukaPrzystanku
                 ? $"Planowe odjazdy: {SzukanyPrzystanek.Trim()}"
                 : "Rozkład planowy (Kraków)";
-            WczytajListe(_serwis.PobierzRozkladPlanowy(SzukanyPrzystanek), czyPlanowy: true);
+            WczytajListe(_serwis.PobierzRozkladPlanowy(SzukanyPrzystanek, godzina), czyPlanowy: true);
             return;
         }
 
         IsBusy = true;
         try
         {
-            var wynik = czySzukaPrzystanku
-                ? await _serwis.PobierzOdjazdyZPrzystankuAsync(SzukanyPrzystanek)
-                : await _serwis.PobierzWszystkieAsync();
+            WynikPobierania wynik;
+
+            if (czySzukaPrzystanku)
+            {
+                wynik = await _serwis.PobierzOdjazdyZPrzystankuAsync(SzukanyPrzystanek, godzina);
+            }
+            else
+            {
+                wynik = await _serwis.PobierzWszystkieAsync();
+                if (godzina.HasValue)
+                    wynik = wynik with { KomunikatBledu = "Wpisz nazwę przystanku, aby sprawdzić odjazdy od wybranej godziny." };
+            }
 
             KomunikatBledu = wynik.KomunikatBledu ?? string.Empty;
             NaglowekListy = wynik.Naglowek ?? "Pojazdy w Krakowie";
@@ -81,7 +97,17 @@ public partial class MainViewModel : ObservableObject
     private async Task WyczyscPrzystanekAsync()
     {
         SzukanyPrzystanek = string.Empty;
+        CzyFiltrowacGodzine = false;
         await OdswiezAsync();
+    }
+
+    [RelayCommand]
+    private async Task PokazNaMapieAsync(PojazdDto? pojazd)
+    {
+        if (pojazd is null || !pojazd.CzyMaLokalizacje)
+            return;
+
+        await Shell.Current.Navigation.PushAsync(new MapaPage(pojazd));
     }
 
     private void WczytajListe(List<PojazdDto> lista, bool czyPlanowy)
@@ -92,9 +118,9 @@ public partial class MainViewModel : ObservableObject
 
         if (czyPlanowy)
         {
-            LiczbaPojazdow = 0;
-            StatusRuchu = "Tryb planowy (brak danych LIVE)";
-            RadaDlaMieszkanca = "Serwer GPS nie odpowiada lub brak internetu. Aplikacja pokazuje orientacyjne czasy odjazdów z rozkładu – miej na uwadze możliwe opóźnienia.";
+            LiczbaPojazdow = lista.Count;
+            StatusRuchu = "Tryb planowy (rozkład)";
+            RadaDlaMieszkanca = "Aplikacja pokazuje rozkład planowy – miej na uwadze możliwe opóźnienia na trasie.";
             KolorStatusu = Color.FromArgb("#0284C7");
         }
         else if (string.IsNullOrWhiteSpace(SzukanyPrzystanek))

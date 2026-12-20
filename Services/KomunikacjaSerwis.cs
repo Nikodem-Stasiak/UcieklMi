@@ -1,5 +1,8 @@
-﻿using System.Globalization;
+﻿using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using ProtoBuf;
 using TransitRealtime;
@@ -27,14 +30,26 @@ public class KomunikacjaSerwis
 
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _slownikLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, (FeedMessage Feed, DateTimeOffset Czas)> _ostatniFeed = new();
+
+    private bool _slownikZaladowany;
+    private readonly Dictionary<string, (string Nazwa, double? Lat, double? Lon)> _przystanki = new();
+    private readonly Dictionary<string, string> _linie = new();
+    private readonly Dictionary<string, (string RouteId, string Kierunek)> _kursy = new();
 
     public KomunikacjaSerwis()
     {
-        _http = new HttpClient
+        var handler = new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        };
+
+        _http = new HttpClient(handler)
         {
             Timeout = TimeSpan.FromSeconds(25)
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("UcieklMiApp/1.0");
+        _http.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
     }
 
     // --- 1. WSZYSTKIE POJAZDY LIVE (gdy pole przystanku jest puste) ---
@@ -130,29 +145,35 @@ public class KomunikacjaSerwis
             return new WynikPobierania(posortowane, false, null, $"Odjazdy{dopisekGodziny}: {nazwaPrzystanku}");
         }
 
-        // Dla późniejszych godzin (lub gdy LIVE puste) czytaj pełny rozkład z stop_times.txt w cache ZIP
-        if (odGodziny.HasValue && _slownikZaladowany)
+        // Dla późniejszych godzin LUB gdy LIVE chwilowo nie działa – czytaj pełny rozkład z stop_times.txt w cache ZIP
+        bool bladLive = bladTram != null || bladBus != null;
+        if (_slownikZaladowany && (odGodziny.HasValue || bladLive))
         {
+            var godzinaStart = odGodziny ?? teraz.TimeOfDay;
             var planoweGtfs = await Task.Run(() =>
             {
                 var lista = new List<(int Sekundy, PojazdDto Dto)>();
-                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaT, pasujaceId, odGodziny.Value, "Tramwaj (ROZKŁAD)"));
-                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaA, pasujaceId, odGodziny.Value, "Autobus (ROZKŁAD)"));
+                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaT, pasujaceId, godzinaStart, "Tramwaj (ROZKŁAD)"));
+                lista.AddRange(PobierzPlanoweZZipa(ZipNazwaA, pasujaceId, godzinaStart, "Autobus (ROZKŁAD)"));
                 return lista.OrderBy(x => x.Sekundy).Take(40).Select(x => x.Dto).ToList();
             });
 
             if (planoweGtfs.Count > 0)
             {
+                var komunikat = odGodziny.HasValue
+                    ? "Wyświetlono planowy rozkład GTFS (dane LIVE obejmują tylko najbliższe kursy)."
+                    : "Brak widoku LIVE – wyświetlono aktualny rozkład planowy GTFS.";
+
                 return new WynikPobierania(
                     planoweGtfs,
                     true,
-                    "Wyświetlono planowy rozkład GTFS (dane LIVE obejmują tylko najbliższe kursy).",
+                    komunikat,
                     $"Rozkład{dopisekGodziny}: {nazwaPrzystanku}"
                 );
             }
         }
 
-        if (bladTram == null && bladBus == null)
+        if (!bladLive)
         {
             return new WynikPobierania(
                 [],
@@ -335,26 +356,78 @@ public class KomunikacjaSerwis
         return $"{h:D2}:{m:D2}";
     }
 
+    // --- BEZPIECZNE POBIERANIE PROTOBUF (RETRY + CACHE + WALIDACJA) ---
     private async Task<(FeedMessage? Feed, string? Blad)> PobierzFeedAsync(string url)
     {
-        try
+        string? ostatniBlad = null;
+
+        for (int proba = 0; proba < 3; proba++)
         {
-            await using var stream = await _http.GetStreamAsync(url);
-            var feed = Serializer.Deserialize<FeedMessage>(stream);
-            return (feed, null);
+            try
+            {
+                using var response = await _http.GetAsync(url);
+                if (!response.IsSuccessStatusCode)
+                    throw new HttpRequestException($"Kod HTTP {(int)response.StatusCode}");
+
+                var dane = await response.Content.ReadAsByteArrayAsync();
+                if (dane.Length == 0)
+                    throw new ProtoException("Pusty plik");
+
+                // Ochrona przed stroną błędu HTML (np. 502/503 z serwera pośredniczącego)
+                if (dane[0] == (byte)'<')
+                    throw new ProtoException("Serwer zwrócił HTML zamiast danych binarnych");
+
+                using var ms = new MemoryStream(dane);
+                var feed = Serializer.Deserialize<FeedMessage>(ms);
+
+                _ostatniFeed[url] = (feed, DateTimeOffset.UtcNow);
+                return (feed, null);
+            }
+            catch (ProtoException) when (proba < 2)
+            {
+                // Serwer ZTP prawdopodobnie nadpisuje plik .pb w trakcie pobierania – ponów po chwili
+                await Task.Delay(700 * (proba + 1));
+            }
+            catch (ProtoException)
+            {
+                ostatniBlad = "serwer ZTP aktualizuje plik – spróbuj ponownie za chwilę";
+            }
+            catch (EndOfStreamException) when (proba < 2)
+            {
+                await Task.Delay(700 * (proba + 1));
+            }
+            catch (EndOfStreamException)
+            {
+                ostatniBlad = "niekompletna odpowiedź serwera ZTP";
+            }
+            catch (TaskCanceledException)
+            {
+                ostatniBlad = "serwer ZTP nie odpowiedział w wyznaczonym czasie";
+                break;
+            }
+            catch (HttpRequestException ex) when (proba < 2)
+            {
+                ostatniBlad = $"błąd połączenia ({ex.Message})";
+                await Task.Delay(700 * (proba + 1));
+            }
+            catch (HttpRequestException ex)
+            {
+                ostatniBlad = $"błąd połączenia ({ex.Message})";
+            }
+            catch (Exception)
+            {
+                ostatniBlad = "chwilowy problem z odczytem danych ZTP";
+            }
         }
-        catch (TaskCanceledException)
+
+        // Jeśli mamy świeżą kopię z ostatnich 5 minut, użyj jej zamiast pokazywać błąd
+        if (_ostatniFeed.TryGetValue(url, out var zapisany)
+            && DateTimeOffset.UtcNow - zapisany.Czas <= TimeSpan.FromMinutes(5))
         {
-            return (null, "Timeout – serwer ZTP nie odpowiedział");
+            return (zapisany.Feed, null);
         }
-        catch (HttpRequestException ex)
-        {
-            return (null, $"Błąd HTTP: {ex.Message}");
-        }
-        catch (Exception ex)
-        {
-            return (null, $"Błąd odczytu: {ex.Message}");
-        }
+
+        return (null, ostatniBlad ?? "nie udało się pobrać danych");
     }
 
     // --- ŁADOWANIE I CACHE PLIKÓW ZIP ---
@@ -396,35 +469,43 @@ public class KomunikacjaSerwis
             await response.Content.CopyToAsync(fs);
         }
 
-        using var zip = ZipFile.OpenRead(sciezka);
-
-        WczytajCsv(zip, "stops.txt", (kol, pola) =>
+        try
         {
-            var id = PobierzPole(kol, pola, "stop_id");
-            var nazwa = PobierzPole(kol, pola, "stop_name");
-            var latOk = double.TryParse(PobierzPole(kol, pola, "stop_lat"), CultureInfo.InvariantCulture, out var lat);
-            var lonOk = double.TryParse(PobierzPole(kol, pola, "stop_lon"), CultureInfo.InvariantCulture, out var lon);
+            using var zip = ZipFile.OpenRead(sciezka);
 
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(nazwa))
-                _przystanki[id] = (nazwa, latOk ? lat : null, lonOk ? lon : null);
-        });
+            WczytajCsv(zip, "stops.txt", (kol, pola) =>
+            {
+                var id = PobierzPole(kol, pola, "stop_id");
+                var nazwa = PobierzPole(kol, pola, "stop_name");
+                var latOk = double.TryParse(PobierzPole(kol, pola, "stop_lat"), CultureInfo.InvariantCulture, out var lat);
+                var lonOk = double.TryParse(PobierzPole(kol, pola, "stop_lon"), CultureInfo.InvariantCulture, out var lon);
 
-        WczytajCsv(zip, "routes.txt", (kol, pola) =>
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(nazwa))
+                    _przystanki[id] = (nazwa, latOk ? lat : null, lonOk ? lon : null);
+            });
+
+            WczytajCsv(zip, "routes.txt", (kol, pola) =>
+            {
+                var id = PobierzPole(kol, pola, "route_id");
+                var numer = PobierzPole(kol, pola, "route_short_name");
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(numer))
+                    _linie[id] = numer;
+            });
+
+            WczytajCsv(zip, "trips.txt", (kol, pola) =>
+            {
+                var tripId = PobierzPole(kol, pola, "trip_id");
+                var routeId = PobierzPole(kol, pola, "route_id");
+                var kierunek = PobierzPole(kol, pola, "trip_headsign");
+                if (!string.IsNullOrEmpty(tripId))
+                    _kursy[tripId] = (routeId, kierunek);
+            });
+        }
+        catch (InvalidDataException)
         {
-            var id = PobierzPole(kol, pola, "route_id");
-            var numer = PobierzPole(kol, pola, "route_short_name");
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(numer))
-                _linie[id] = numer;
-        });
-
-        WczytajCsv(zip, "trips.txt", (kol, pola) =>
-        {
-            var tripId = PobierzPole(kol, pola, "trip_id");
-            var routeId = PobierzPole(kol, pola, "route_id");
-            var kierunek = PobierzPole(kol, pola, "trip_headsign");
-            if (!string.IsNullOrEmpty(tripId))
-                _kursy[tripId] = (routeId, kierunek);
-        });
+            // Jeśli zapisany ZIP jest uszkodzony, usuń go, żeby kolejna próba pobrała go na nowo
+            try { File.Delete(sciezka); } catch { }
+        }
     }
 
     private static void WczytajCsv(ZipArchive zip, string nazwaPliku, Action<Dictionary<string, int>, string[]> obsluzWiersz)
@@ -538,4 +619,4 @@ public class KomunikacjaSerwis
 
         return wynik.OrderBy(x => x.ZaIle).Select(x => x.Dto).ToList();
     }
-}z
+}

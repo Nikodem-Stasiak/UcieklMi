@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="UcieklMi.MapaPage"
+             Title="Lokalizacja na mapie"
+             BackgroundColor="#F0F8FF">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="12" RowSpacing="10">
+
+        <Border Grid.Row="0"
+                BackgroundColor="White"
+                Stroke="#BAE6FD"
+                StrokeThickness="1.2"
+                StrokeShape="RoundRectangle 10"
+                Padding="12">
+            <VerticalStackLayout Spacing="2">
+                <Label x:Name="NazwaLabel"
+                       FontSize="17"
+                       FontAttributes="Bold"
+                       TextColor="#0F172A" />
+                <Label x:Name="OpisLabel"
+                       FontSize="13"
+                       TextColor="#0284C7" />
+            </VerticalStackLayout>
+        </Border>
+
+        <Border Grid.Row="1"
+                Stroke="#7DD3FC"
+                StrokeThickness="1.5"
+                StrokeShape="RoundRectangle 12">
+            <WebView x:Name="MapaWebView" />
+        </Border>
+
+        <Button Grid.Row="2"
+                Text="Otwórz w Google Maps"
+                BackgroundColor="#0284C7"
+                TextColor="White"
+                FontAttributes="Bold"
+                CornerRadius="10"
+                Clicked="OtworzWGoogleMaps_Clicked" />
+
+    </Grid>
+</ContentPage>

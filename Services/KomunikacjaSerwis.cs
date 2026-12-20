@@ -28,11 +28,6 @@ public class KomunikacjaSerwis
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _slownikLock = new(1, 1);
 
-    private bool _slownikZaladowany;
-    private readonly Dictionary<string, (string Nazwa, double? Lat, double? Lon)> _przystanki = new();
-    private readonly Dictionary<string, string> _linie = new();
-    private readonly Dictionary<string, (string RouteId, string Kierunek)> _kursy = new();
-
     public KomunikacjaSerwis()
     {
         _http = new HttpClient

@@ -17,6 +17,12 @@ public partial class MainViewModel : ObservableObject
     private bool _isBusy;
 
     [ObservableProperty]
+    private string _szukanyPrzystanek = string.Empty;
+
+    [ObservableProperty]
+    private string _naglowekListy = "Pojazdy w Krakowie";
+
+    [ObservableProperty]
     private string _komunikatBledu = string.Empty;
 
     [ObservableProperty]
@@ -29,7 +35,7 @@ public partial class MainViewModel : ObservableObject
     private string _radaDlaMieszkanca = "Odśwież dane na głównej zakładce, aby zobaczyć aktualną ocenę ruchu.";
 
     [ObservableProperty]
-    private Color _kolorStatusu = Colors.Gray;
+    private Color _kolorStatusu = Color.FromArgb("#0284C7");
 
     public MainViewModel(KomunikacjaSerwis serwis)
     {
@@ -42,25 +48,40 @@ public partial class MainViewModel : ObservableObject
     private async Task OdswiezAsync()
     {
         KomunikatBledu = string.Empty;
+        var czySzukaPrzystanku = !string.IsNullOrWhiteSpace(SzukanyPrzystanek);
 
         if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
         {
             KomunikatBledu = "Brak internetu – wyświetlono zapasowy rozkład planowy.";
-            WczytajListe(_serwis.PobierzRozkladPlanowy(), czyPlanowy: true);
+            NaglowekListy = czySzukaPrzystanku
+                ? $"Planowe odjazdy: {SzukanyPrzystanek.Trim()}"
+                : "Rozkład planowy (Kraków)";
+            WczytajListe(_serwis.PobierzRozkladPlanowy(SzukanyPrzystanek), czyPlanowy: true);
             return;
         }
 
         IsBusy = true;
         try
         {
-            var wynik = await _serwis.PobierzWszystkieAsync();
+            var wynik = czySzukaPrzystanku
+                ? await _serwis.PobierzOdjazdyZPrzystankuAsync(SzukanyPrzystanek)
+                : await _serwis.PobierzWszystkieAsync();
+
             KomunikatBledu = wynik.KomunikatBledu ?? string.Empty;
+            NaglowekListy = wynik.Naglowek ?? "Pojazdy w Krakowie";
             WczytajListe(wynik.Pojazdy, wynik.CzyTrybPlanowy);
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    [RelayCommand]
+    private async Task WyczyscPrzystanekAsync()
+    {
+        SzukanyPrzystanek = string.Empty;
+        await OdswiezAsync();
     }
 
     private void WczytajListe(List<PojazdDto> lista, bool czyPlanowy)
@@ -74,11 +95,20 @@ public partial class MainViewModel : ObservableObject
             LiczbaPojazdow = 0;
             StatusRuchu = "Tryb planowy (brak danych LIVE)";
             RadaDlaMieszkanca = "Serwer GPS nie odpowiada lub brak internetu. Aplikacja pokazuje orientacyjne czasy odjazdów z rozkładu – miej na uwadze możliwe opóźnienia.";
-            KolorStatusu = Colors.Gray;
+            KolorStatusu = Color.FromArgb("#0284C7");
+        }
+        else if (string.IsNullOrWhiteSpace(SzukanyPrzystanek))
+        {
+            AktualizujOceneRuchu(lista.Count);
         }
         else
         {
-            AktualizujOceneRuchu(lista.Count);
+            LiczbaPojazdow = lista.Count;
+            StatusRuchu = $"Najbliższe odjazdy: {lista.Count}";
+            RadaDlaMieszkanca = lista.Count > 0
+                ? $"Z przystanku {SzukanyPrzystanek.Trim()} odjeżdża wkrótce {lista.Count} kursów. Sprawdź czas LIVE na liście."
+                : $"Brak zaplanowanych kursów LIVE dla przystanku {SzukanyPrzystanek.Trim()}.";
+            KolorStatusu = Color.FromArgb("#0284C7");
         }
     }
 
@@ -89,7 +119,7 @@ public partial class MainViewModel : ObservableObject
         if (liczba < 100)
         {
             StatusRuchu = "Niski ruch (poniżej 100 pojazdów)";
-            RadaDlaMieszkanca = "Na mieście kursuje mało pojazdów (pora nocna, weekend lub duże utrudnienia). Wyjdź na przystanek z zapasem czasu.";
+            RadaDlaMieszkanca = "Na mieście kursuje mało pojazdów (pora nocna, weekend lub utrudnienia). Wyjdź na przystanek z zapasem czasu.";
             KolorStatusu = Colors.Red;
         }
         else if (liczba < 300)
@@ -102,7 +132,7 @@ public partial class MainViewModel : ObservableObject
         {
             StatusRuchu = "Wysoka częstotliwość (300+ pojazdów)";
             RadaDlaMieszkanca = "Szczyt komunikacyjny — na ulicach jest dużo tramwajów i autobusów, więc szybko złapiesz kolejny kurs.";
-            KolorStatusu = Colors.Green;
+            KolorStatusu = Color.FromArgb("#059669");
         }
     }
 }

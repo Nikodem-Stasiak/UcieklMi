@@ -2,35 +2,49 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="UcieklMi.CoToZnaczyPage"
-             Title="Co to znaczy">
+             Title="Co to znaczy"
+             BackgroundColor="#F0F8FF">
 
-	<VerticalStackLayout Padding="20" Spacing="16">
-		<Label Text="Ocena ruchu w mieście"
+    <VerticalStackLayout Padding="20" Spacing="16">
+        <Label Text="Ocena ruchu w mieście"
                FontSize="24"
-               FontAttributes="Bold" />
+               FontAttributes="Bold"
+               TextColor="#0369A1" />
 
-		<Border StrokeThickness="2"
+        <Border BackgroundColor="White"
+                StrokeThickness="2"
                 Stroke="{Binding KolorStatusu}"
-                Padding="16">
-			<VerticalStackLayout Spacing="8">
-				<Label Text="{Binding LiczbaPojazdow, StringFormat='Aktywne pojazdy w Krakowie: {0}'}"
+                StrokeShape="RoundRectangle 14"
+                Padding="18">
+            <VerticalStackLayout Spacing="8">
+                <Label Text="{Binding LiczbaPojazdow, StringFormat='Liczba pozycji: {0}'}"
                        FontSize="18"
-                       FontAttributes="Bold" />
-				<Label Text="{Binding StatusRuchu}"
+                       FontAttributes="Bold"
+                       TextColor="#0F172A" />
+                <Label Text="{Binding StatusRuchu}"
                        TextColor="{Binding KolorStatusu}"
                        FontSize="16"
                        FontAttributes="Bold" />
-				<Label Text="{Binding RadaDlaMieszkanca}"
-                       FontSize="15" />
-			</VerticalStackLayout>
-		</Border>
+                <Label Text="{Binding RadaDlaMieszkanca}"
+                       FontSize="15"
+                       TextColor="#334155" />
+            </VerticalStackLayout>
+        </Border>
 
-		<Label Text="Progi oceny:"
-               FontSize="16"
-               FontAttributes="Bold"
-               Margin="0,10,0,0" />
-		<Label Text="• Poniżej 100 pojazdów – niski ruch (czerwony)" />
-		<Label Text="• 100–299 pojazdów – standardowy ruch (pomarańczowy)" />
-		<Label Text="• 300 i więcej – wysoka częstotliwość (zielony)" />
-	</VerticalStackLayout>
+        <Border BackgroundColor="White"
+                Stroke="#BAE6FD"
+                StrokeThickness="1.2"
+                StrokeShape="RoundRectangle 14"
+                Padding="16">
+            <VerticalStackLayout Spacing="6">
+                <Label Text="Progi oceny:"
+                       FontSize="16"
+                       FontAttributes="Bold"
+                       TextColor="#0369A1" />
+                <Label Text="• Poniżej 100 pojazdów – niski ruch (czerwony)" TextColor="#334155" />
+                <Label Text="• 100–299 pojazdów – standardowy ruch (pomarańczowy)" TextColor="#334155" />
+                <Label Text="• 300 i więcej – wysoka częstotliwość (zielony)" TextColor="#334155" />
+            </VerticalStackLayout>
+        </Border>
+    </VerticalStackLayout>
 </ContentPage>

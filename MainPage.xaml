@@ -5,7 +5,7 @@
              Title="UcieklMi"
              BackgroundColor="#F0F8FF">
 
-	<Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Padding="16" RowSpacing="10">
+	<Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Padding="16" RowSpacing="10">
 
 		<!-- Pasek wyszukiwania przystanku -->
 		<Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
@@ -40,8 +40,30 @@
                     Command="{Binding WyczyscPrzystanekCommand}" />
 		</Grid>
 
+		<!-- Wybór godziny odjazdu -->
+		<HorizontalStackLayout Grid.Row="1" Spacing="8" VerticalOptions="Center">
+			<CheckBox IsChecked="{Binding CzyFiltrowacGodzine}"
+                      Color="#0284C7"
+                      VerticalOptions="Center" />
+			<Label Text="Szukaj od godziny:"
+                   TextColor="#0369A1"
+                   FontSize="14"
+                   FontAttributes="Bold"
+                   VerticalOptions="Center" />
+			<Border BackgroundColor="White"
+                    Stroke="#7DD3FC"
+                    StrokeThickness="1.2"
+                    StrokeShape="RoundRectangle 8"
+                    Padding="6,0">
+				<TimePicker Time="{Binding WybranaGodzina}"
+                            Format="HH:mm"
+                            TextColor="#0F172A"
+                            IsEnabled="{Binding CzyFiltrowacGodzine}" />
+			</Border>
+		</HorizontalStackLayout>
+
 		<!-- Nagłówek i przycisk odświeżania -->
-		<Grid Grid.Row="1" ColumnDefinitions="*,Auto" VerticalOptions="Center">
+		<Grid Grid.Row="2" ColumnDefinitions="*,Auto" VerticalOptions="Center">
 			<Label Grid.Column="0"
                    Text="{Binding NaglowekListy}"
                    FontSize="16"
@@ -60,12 +82,12 @@
                     Command="{Binding OdswiezCommand}" />
 		</Grid>
 
-		<ActivityIndicator Grid.Row="2"
+		<ActivityIndicator Grid.Row="3"
                            Color="#0284C7"
                            IsRunning="{Binding IsBusy}"
                            IsVisible="{Binding IsBusy}" />
 
-		<Label Grid.Row="3"
+		<Label Grid.Row="4"
                Text="{Binding KomunikatBledu}"
                TextColor="#DC2626"
                FontAttributes="Bold"
@@ -73,7 +95,7 @@
                HorizontalTextAlignment="Center" />
 
 		<!-- Lista pojazdów / odjazdów -->
-		<CollectionView Grid.Row="4" ItemsSource="{Binding Pojazdy}">
+		<CollectionView Grid.Row="5" ItemsSource="{Binding Pojazdy}">
 			<CollectionView.ItemTemplate>
 				<DataTemplate>
 					<Border BackgroundColor="White"
@@ -82,6 +104,12 @@
                             StrokeShape="RoundRectangle 12"
                             Padding="14"
                             Margin="0,5">
+						<Border.GestureRecognizers>
+							<TapGestureRecognizer
+                                Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.PokazNaMapieCommand}"
+                                CommandParameter="{Binding .}" />
+						</Border.GestureRecognizers>
+
 						<VerticalStackLayout Spacing="4">
 							<Label Text="{Binding LiniaIKierunek}"
                                    FontSize="17"
@@ -94,6 +122,11 @@
 							<Label Text="{Binding WspolrzedneTekst}"
                                    FontSize="13"
                                    TextColor="#334155" />
+							<Label Text="📍 Kliknij, aby zobaczyć na mapie"
+                                   FontSize="12"
+                                   FontAttributes="Italic"
+                                   TextColor="#0284C7"
+                                   IsVisible="{Binding CzyMaLokalizacje}" />
 						</VerticalStackLayout>
 					</Border>
 				</DataTemplate>

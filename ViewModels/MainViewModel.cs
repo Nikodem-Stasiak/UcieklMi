@@ -45,32 +45,40 @@ public partial class MainViewModel : ObservableObject
 
         if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
         {
-            KomunikatBledu = "Brak internetu. Sprawdź połączenie i spróbuj ponownie.";
+            KomunikatBledu = "Brak internetu – wyświetlono zapasowy rozkład planowy.";
+            WczytajListe(_serwis.PobierzRozkladPlanowy(), czyPlanowy: true);
             return;
         }
 
         IsBusy = true;
         try
         {
-            var lista = await _serwis.PobierzWszystkieAsync();
-
-            Pojazdy.Clear();
-            foreach (var pojazd in lista)
-                Pojazdy.Add(pojazd);
-
-            AktualizujOceneRuchu(lista.Count);
-        }
-        catch (HttpRequestException)
-        {
-            KomunikatBledu = "Błąd połączenia z serwerem TTSS. Spróbuj za chwilę.";
-        }
-        catch (TaskCanceledException)
-        {
-            KomunikatBledu = "Przekroczono czas oczekiwania na odpowiedź serwera.";
+            var wynik = await _serwis.PobierzWszystkieAsync();
+            KomunikatBledu = wynik.KomunikatBledu ?? string.Empty;
+            WczytajListe(wynik.Pojazdy, wynik.CzyTrybPlanowy);
         }
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    private void WczytajListe(List<PojazdDto> lista, bool czyPlanowy)
+    {
+        Pojazdy.Clear();
+        foreach (var pojazd in lista)
+            Pojazdy.Add(pojazd);
+
+        if (czyPlanowy)
+        {
+            LiczbaPojazdow = 0;
+            StatusRuchu = "Tryb planowy (brak danych LIVE)";
+            RadaDlaMieszkanca = "Serwer GPS nie odpowiada lub brak internetu. Aplikacja pokazuje orientacyjne czasy odjazdów z rozkładu – miej na uwadze możliwe opóźnienia.";
+            KolorStatusu = Colors.Gray;
+        }
+        else
+        {
+            AktualizujOceneRuchu(lista.Count);
         }
     }
 

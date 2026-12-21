@@ -2,42 +2,138 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="UcieklMi.MapaPage"
-             Title="Lokalizacja na mapie"
+             Title="Mapa LIVE"
              BackgroundColor="#F0F8FF">
 
-    <Grid RowDefinitions="Auto,*,Auto" Padding="12" RowSpacing="10">
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="12" RowSpacing="8">
 
-        <Border Grid.Row="0"
-                BackgroundColor="White"
-                Stroke="#BAE6FD"
-                StrokeThickness="1.2"
-                StrokeShape="RoundRectangle 10"
-                Padding="12">
-            <VerticalStackLayout Spacing="2">
-                <Label x:Name="NazwaLabel"
-                       FontSize="17"
-                       FontAttributes="Bold"
-                       TextColor="#0F172A" />
-                <Label x:Name="OpisLabel"
+        <!-- Wiersz 0: Filtry typu pojazdu i numeru linii -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="6">
+            <Button Grid.Column="0"
+                    Text="Wszystkie"
+                    BackgroundColor="{Binding KolorWszystkie}"
+                    TextColor="{Binding KolorTekstuWszystkie}"
+                    FontAttributes="Bold"
+                    FontSize="13"
+                    CornerRadius="8"
+                    Padding="12,6"
+                    HeightRequest="38"
+                    Command="{Binding UstawFiltrWszystkieCommand}" />
+
+            <Button Grid.Column="1"
+                    Text="Tramwaje"
+                    BackgroundColor="{Binding KolorTramwaje}"
+                    TextColor="{Binding KolorTekstuTramwaje}"
+                    FontAttributes="Bold"
+                    FontSize="13"
+                    CornerRadius="8"
+                    Padding="12,6"
+                    HeightRequest="38"
+                    Command="{Binding UstawFiltrTramwajeCommand}" />
+
+            <Button Grid.Column="2"
+                    Text="Autobusy"
+                    BackgroundColor="{Binding KolorAutobusy}"
+                    TextColor="{Binding KolorTekstuAutobusy}"
+                    FontAttributes="Bold"
+                    FontSize="13"
+                    CornerRadius="8"
+                    Padding="12,6"
+                    HeightRequest="38"
+                    Command="{Binding UstawFiltrAutobusyCommand}" />
+
+            <Border Grid.Column="3"
+                    BackgroundColor="White"
+                    Stroke="#7DD3FC"
+                    StrokeThickness="1.2"
+                    StrokeShape="RoundRectangle 8"
+                    Padding="8,0"
+                    HeightRequest="38">
+                <Entry Placeholder="Filtruj linię (np. 52, 130)"
+                       PlaceholderColor="#94A3B8"
+                       TextColor="#0F172A"
                        FontSize="13"
-                       TextColor="#0284C7" />
-            </VerticalStackLayout>
-        </Border>
+                       Text="{Binding FiltrLinii}" />
+            </Border>
 
-        <Border Grid.Row="1"
+            <Button Grid.Column="4"
+                    Text="✕"
+                    BackgroundColor="#E0F2FE"
+                    TextColor="#0369A1"
+                    FontAttributes="Bold"
+                    CornerRadius="8"
+                    WidthRequest="38"
+                    HeightRequest="38"
+                    Padding="0"
+                    Command="{Binding WyczyscFiltrLiniiCommand}" />
+        </Grid>
+
+        <!-- Wiersz 1: Status, auto-odświeżanie i akcje -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8" VerticalOptions="Center">
+            <HorizontalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
+                <Label Text="{Binding KomunikatStatusu}"
+                       FontSize="13"
+                       FontAttributes="Bold"
+                       TextColor="#0369A1"
+                       VerticalOptions="Center" />
+                <ActivityIndicator Color="#0284C7"
+                                   IsRunning="{Binding IsBusy}"
+                                   IsVisible="{Binding IsBusy}"
+                                   WidthRequest="18"
+                                   HeightRequest="18"
+                                   VerticalOptions="Center" />
+            </HorizontalStackLayout>
+
+            <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                <CheckBox IsChecked="{Binding CzyAutoOdswiezanie}"
+                          Color="#0284C7"
+                          VerticalOptions="Center" />
+                <Label Text="Auto (10s)"
+                       FontSize="13"
+                       TextColor="#334155"
+                       VerticalOptions="Center" />
+            </HorizontalStackLayout>
+
+            <Button Grid.Column="2"
+                    Text="Kraków"
+                    BackgroundColor="#E0F2FE"
+                    TextColor="#0369A1"
+                    FontAttributes="Bold"
+                    FontSize="12"
+                    CornerRadius="8"
+                    Padding="10,4"
+                    HeightRequest="32"
+                    Command="{Binding WycentrujKrakowCommand}" />
+
+            <Button Grid.Column="3"
+                    Text="Odśwież"
+                    BackgroundColor="#38BDF8"
+                    TextColor="White"
+                    FontAttributes="Bold"
+                    FontSize="12"
+                    CornerRadius="8"
+                    Padding="12,4"
+                    HeightRequest="32"
+                    Command="{Binding OdswiezTerazCommand}" />
+        </Grid>
+
+        <!-- Wiersz 2: Komunikat błędu / ostrzeżenia -->
+        <Label Grid.Row="2"
+               Text="{Binding KomunikatBledu}"
+               IsVisible="{Binding CzyJestBlad}"
+               TextColor="#DC2626"
+               FontAttributes="Bold"
+               FontSize="12"
+               HorizontalTextAlignment="Center" />
+
+        <!-- Wiersz 3: Mapa OpenStreetMap (Leaflet) -->
+        <Border Grid.Row="3"
                 Stroke="#7DD3FC"
                 StrokeThickness="1.5"
                 StrokeShape="RoundRectangle 12">
-            <WebView x:Name="MapaWebView" />
+            <WebView x:Name="MapaWebView"
+                     Navigated="MapaWebView_Navigated" />
         </Border>
-
-        <Button Grid.Row="2"
-                Text="Otwórz w Google Maps"
-                BackgroundColor="#0284C7"
-                TextColor="White"
-                FontAttributes="Bold"
-                CornerRadius="10"
-                Clicked="OtworzWGoogleMaps_Clicked" />
 
     </Grid>
 </ContentPage>

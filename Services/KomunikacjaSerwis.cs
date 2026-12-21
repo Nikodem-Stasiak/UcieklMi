@@ -52,12 +52,12 @@ public class KomunikacjaSerwis
     }
 
     // --- 1. WSZYSTKIE POJAZDY LIVE (gdy pole przystanku jest puste) ---
-    public async Task<WynikPobierania> PobierzWszystkieAsync()
+    public async Task<WynikPobierania> PobierzWszystkieAsync(CancellationToken ct = default)
     {
-        await ZaladujSlownikiAsync();
+        await ZaladujSlownikiAsync(ct);
 
-        var tramTask = PobierzPozycjeZPlikuAsync(VehiclePositionsT, "Tramwaj (LIVE)");
-        var busTask = PobierzPozycjeZPlikuAsync(VehiclePositionsA, "Autobus (LIVE)");
+        var tramTask = PobierzPozycjeZPlikuAsync(VehiclePositionsT, "Tramwaj (LIVE)", czyTramwaj: true, ct);
+        var busTask = PobierzPozycjeZPlikuAsync(VehiclePositionsA, "Autobus (LIVE)", czyTramwaj: false, ct);
 
         await Task.WhenAll(tramTask, busTask);
 
@@ -192,9 +192,10 @@ public class KomunikacjaSerwis
     }
 
     // --- PARSOWANIE GTFS-RT (PROTOBUF) ---
-    private async Task<(List<PojazdDto> Lista, string? Blad)> PobierzPozycjeZPlikuAsync(string url, string typ)
+    private async Task<(List<PojazdDto> Lista, string? Blad)> PobierzPozycjeZPlikuAsync(
+        string url, string typ, bool czyTramwaj, CancellationToken ct = default)
     {
-        var (entities, blad) = await PobierzFeedAsync(url);
+        var (entities, blad) = await PobierzFeedAsync(url, ct);
         if (blad != null || entities is null)
             return ([], blad ?? "Pusta odpowiedź");
 
@@ -205,7 +206,7 @@ public class KomunikacjaSerwis
             var v = entity.Vehicle;
             if (v is null || !v.Lat.HasValue || !v.Lon.HasValue) continue;
 
-            var (linia, kierunek) = PobierzNazweLiniiIKierunku(v.RouteId, v.TripId, v.Label);
+            var (linia, kierunek, numerKrotki) = PobierzNazweLiniiIKierunku(v.RouteId, v.TripId, v.Label);
             var nazwa = string.IsNullOrWhiteSpace(kierunek) ? linia : $"{linia} → {kierunek}";
 
             wynik.Add(new PojazdDto(
@@ -213,11 +214,14 @@ public class KomunikacjaSerwis
                 LiniaIKierunek: nazwa,
                 SzerokoscRaw: v.Lat.Value * 3600000.0,
                 DlugoscRaw: v.Lon.Value * 3600000.0,
-                KierunekStopnie: (int)(v.Bearing ?? 0),
+                KierunekStopnie: v.Bearing.HasValue ? (int)Math.Round(v.Bearing.Value) : null,
                 CzyUsuniety: false
             )
             {
                 TypPojazdu = typ,
+                NumerLinii = numerKrotki,
+                Kierunek = kierunek,
+                CzyTramwaj = czyTramwaj,
                 CzyPlanowy = false,
                 InfoDodatkowe = $"LIVE · GPS: {v.Lat.Value:F5}, {v.Lon.Value:F5}"
             });
@@ -253,7 +257,7 @@ public class KomunikacjaSerwis
                 var godzina = DateTimeOffset.FromUnixTimeSeconds(czasUnix).ToLocalTime().ToString("HH:mm");
                 var czasTekst = zaMinut == 0 ? "Teraz" : $"za {zaMinut} min";
 
-                var (linia, kierunek) = PobierzNazweLiniiIKierunku(tu.RouteId, tu.TripId, null);
+                var (linia, kierunek, numerKrotki) = PobierzNazweLiniiIKierunku(tu.RouteId, tu.TripId, null);
                 var nazwa = string.IsNullOrWhiteSpace(kierunek) ? linia : $"{linia} → {kierunek}";
 
                 double? latRaw = null, lonRaw = null;
@@ -273,7 +277,11 @@ public class KomunikacjaSerwis
                 )
                 {
                     TypPojazdu = typ,
+                    NumerLinii = numerKrotki,
+                    Kierunek = kierunek,
+                    CzyTramwaj = typ.Contains("Tramwaj", StringComparison.OrdinalIgnoreCase),
                     CzyPlanowy = false,
+                    CzyLokalizacjaPrzystanku = true,
                     InfoDodatkowe = $"Odjazd: {czasTekst} ({godzina})"
                 }));
             }
@@ -304,7 +312,7 @@ public class KomunikacjaSerwis
             if (sekundy < minSekund) return;
 
             var tripId = PobierzPole(kol, pola, "trip_id");
-            var (linia, kierunek) = PobierzNazweLiniiIKierunku(null, tripId, null);
+            var (linia, kierunek, numerKrotki) = PobierzNazweLiniiIKierunku(null, tripId, null);
             var godzina = FormatujCzasGtfs(sekundy);
 
             // Usuń duplikaty (różne dni tygodnia o tej samej godzinie)
@@ -330,7 +338,11 @@ public class KomunikacjaSerwis
             )
             {
                 TypPojazdu = typ,
+                NumerLinii = numerKrotki,
+                Kierunek = kierunek,
+                CzyTramwaj = typ.Contains("Tramwaj", StringComparison.OrdinalIgnoreCase),
                 CzyPlanowy = true,
+                CzyLokalizacjaPrzystanku = true,
                 InfoDodatkowe = $"Planowy odjazd: {godzina}"
             }));
         });
@@ -356,19 +368,20 @@ public class KomunikacjaSerwis
     }
 
     // --- BEZPIECZNE POBIERANIE PROTOBUF (RETRY + CACHE + WŁASNY PARSER GTFS-RT 2.0) ---
-    private async Task<(List<GtfsEntity>? Entities, string? Blad)> PobierzFeedAsync(string url)
+    private async Task<(List<GtfsEntity>? Entities, string? Blad)> PobierzFeedAsync(string url, CancellationToken ct = default)
     {
         string? ostatniBlad = null;
 
         for (int proba = 0; proba < 3; proba++)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
-                using var response = await _http.GetAsync(url);
+                using var response = await _http.GetAsync(url, ct);
                 if (!response.IsSuccessStatusCode)
                     throw new HttpRequestException($"Kod HTTP {(int)response.StatusCode}");
 
-                var dane = await response.Content.ReadAsByteArrayAsync();
+                var dane = await response.Content.ReadAsByteArrayAsync(ct);
                 if (dane.Length == 0)
                     throw new InvalidDataException("Pusty plik");
 
@@ -382,7 +395,7 @@ public class KomunikacjaSerwis
                     using var compressed = new MemoryStream(dane);
                     using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
                     using var decompressed = new MemoryStream();
-                    await gzip.CopyToAsync(decompressed);
+                    await gzip.CopyToAsync(decompressed, ct);
                     dane = decompressed.ToArray();
                 }
 
@@ -390,9 +403,13 @@ public class KomunikacjaSerwis
                 _ostatniFeed[url] = (entities, DateTimeOffset.UtcNow);
                 return (entities, null);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (InvalidDataException) when (proba < 2)
             {
-                await Task.Delay(700 * (proba + 1));
+                await Task.Delay(700 * (proba + 1), ct);
             }
             catch (InvalidDataException)
             {
@@ -406,7 +423,7 @@ public class KomunikacjaSerwis
             catch (HttpRequestException ex) when (proba < 2)
             {
                 ostatniBlad = $"błąd połączenia ({ex.Message})";
-                await Task.Delay(700 * (proba + 1));
+                await Task.Delay(700 * (proba + 1), ct);
             }
             catch (HttpRequestException ex)
             {
@@ -429,20 +446,24 @@ public class KomunikacjaSerwis
     }
 
     // --- ŁADOWANIE I CACHE PLIKÓW ZIP ---
-    private async Task ZaladujSlownikiAsync()
+    private async Task ZaladujSlownikiAsync(CancellationToken ct = default)
     {
         if (_slownikZaladowany) return;
 
-        await _slownikLock.WaitAsync();
+        await _slownikLock.WaitAsync(ct);
         try
         {
             if (_slownikZaladowany) return;
 
-            await WczytajZipAsync(ZipNazwaT);
-            await WczytajZipAsync(ZipNazwaA);
+            await WczytajZipAsync(ZipNazwaT, ct);
+            await WczytajZipAsync(ZipNazwaA, ct);
 
             if (_przystanki.Count > 0 || _linie.Count > 0)
                 _slownikZaladowany = true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
@@ -454,17 +475,17 @@ public class KomunikacjaSerwis
         }
     }
 
-    private async Task WczytajZipAsync(string nazwaPlikuZip)
+    private async Task WczytajZipAsync(string nazwaPlikuZip, CancellationToken ct = default)
     {
         var sciezka = Path.Combine(FileSystem.CacheDirectory, nazwaPlikuZip);
 
         if (!File.Exists(sciezka) || File.GetLastWriteTimeUtc(sciezka) < DateTime.UtcNow.AddHours(-12))
         {
-            using var response = await _http.GetAsync(BaseUrl + nazwaPlikuZip, HttpCompletionOption.ResponseHeadersRead);
+            using var response = await _http.GetAsync(BaseUrl + nazwaPlikuZip, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode) return;
 
             await using var fs = File.Create(sciezka);
-            await response.Content.CopyToAsync(fs);
+            await response.Content.CopyToAsync(fs, ct);
         }
 
         try
@@ -546,7 +567,7 @@ public class KomunikacjaSerwis
         return wynik.ToArray();
     }
 
-    private (string Linia, string Kierunek) PobierzNazweLiniiIKierunku(string? routeId, string? tripId, string? fallbackLabel)
+    private (string Linia, string Kierunek, string NumerKrotki) PobierzNazweLiniiIKierunku(string? routeId, string? tripId, string? fallbackLabel)
     {
         string kierunek = string.Empty;
         string? efektywneRouteId = routeId;
@@ -558,11 +579,13 @@ public class KomunikacjaSerwis
             kierunek = info.Kierunek;
         }
 
-        string linia = !string.IsNullOrEmpty(efektywneRouteId) && _linie.TryGetValue(efektywneRouteId, out var numer)
-            ? $"Linia {numer}"
-            : (!string.IsNullOrWhiteSpace(fallbackLabel) ? $"Pojazd {fallbackLabel}" : "Kurs MPK");
+        if (!string.IsNullOrEmpty(efektywneRouteId) && _linie.TryGetValue(efektywneRouteId, out var numer))
+            return ($"Linia {numer}", kierunek, numer);
 
-        return (linia, kierunek);
+        if (!string.IsNullOrWhiteSpace(fallbackLabel))
+            return ($"Pojazd {fallbackLabel}", kierunek, fallbackLabel.Trim());
+
+        return ("Kurs MPK", kierunek, "MPK");
     }
 
     // --- ZAPASOWY ROZKŁAD PLANOWY ---

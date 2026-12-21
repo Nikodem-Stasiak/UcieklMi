@@ -8,6 +8,9 @@
 		<ShellContent Title="Pojazdy"
                       ContentTemplate="{DataTemplate local:MainPage}"
                       Route="MainPage" />
+		<ShellContent Title="Mapa"
+                      ContentTemplate="{DataTemplate local:MapaPage}"
+                      Route="MapaPage" />
 		<ShellContent Title="Co to znaczy"
                       ContentTemplate="{DataTemplate local:CoToZnaczyPage}"
                       Route="CoToZnaczyPage" />

@@ -1,42 +1,159 @@
-using Microsoft.Maui.Platform;
 using System.Globalization;
-using UcieklMi.Models;
+using System.Text.Json;
+using UcieklMi.ViewModels;
 
 namespace UcieklMi;
 
 public partial class MapaPage : ContentPage
 {
-    private readonly double _lat;
-    private readonly double _lon;
+    private readonly MapaViewModel _vm;
+    private bool _czyZainicjalizowanoHtml;
+    private bool _czyMapaZaladowana;
+    private bool _czyWidoczna;
 
-    public MapaPage(PojazdDto pojazd)
+    public MapaPage(MapaViewModel vm)
     {
         InitializeComponent();
+        _vm = vm;
+        BindingContext = _vm;
 
-        _lat = pojazd.SzerokoscGps ?? 50.0614;
-        _lon = pojazd.DlugoscGps ?? 19.9366;
-
-        NazwaLabel.Text = pojazd.LiniaIKierunek ?? "Pojazd";
-        OpisLabel.Text = $"{pojazd.TypPojazdu} · {pojazd.WspolrzedneTekst}";
-
-        // OpenStreetMap z pinezką (kropka jako separator dziesiętny dzięki InvariantCulture)
-        string Fmt(double v) => v.ToString("F6", CultureInfo.InvariantCulture);
-
-        var minLon = Fmt(_lon - 0.008);
-        var minLat = Fmt(_lat - 0.005);
-        var maxLon = Fmt(_lon + 0.008);
-        var maxLat = Fmt(_lat + 0.005);
-        var latStr = Fmt(_lat);
-        var lonStr = Fmt(_lon);
-
-        MapaWebView.Source =
-            $"https://www.openstreetmap.org/export/embed.html?bbox={minLon},{minLat},{maxLon},{maxLat}&layer=mapnik&marker={latStr},{lonStr}";
+        _vm.DaneNaMapeGotowe += OnDaneNaMapeGotowe;
+        _vm.CelDoWskazaniaGotowy += OnCelDoWskazaniaGotowy;
+        _vm.WidokZresetowany += OnWidokZresetowany;
     }
 
-    private async void OtworzWGoogleMaps_Clicked(object? sender, EventArgs e)
+    protected override async void OnAppearing()
     {
-        var latStr = _lat.ToString(CultureInfo.InvariantCulture);
-        var lonStr = _lon.ToString(CultureInfo.InvariantCulture);
-        await Launcher.Default.OpenAsync($"https://www.google.com/maps/search/?api=1&query={latStr},{lonStr}");
+        base.OnAppearing();
+        _czyWidoczna = true;
+
+        if (!_czyZainicjalizowanoHtml)
+        {
+            _czyZainicjalizowanoHtml = true;
+            await ZaladujLokalnaMapeAsync();
+        }
+        else if (_czyMapaZaladowana)
+        {
+            await WyslijOczekujacyCelAsync();
+        }
+
+        _vm.RozpocznijOdswiezanie();
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _czyWidoczna = false;
+        _vm.ZatrzymajOdswiezanie();
+    }
+
+    private async Task ZaladujLokalnaMapeAsync()
+    {
+        try
+        {
+            var html = await WczytajZasobTekstowyAsync("mapa_live.html");
+            var css = await WczytajZasobTekstowyAsync("leaflet.css");
+            var js = await WczytajZasobTekstowyAsync("leaflet.js");
+
+            html = html
+                .Replace("/*__LEAFLET_CSS__*/", css)
+                .Replace("/*__LEAFLET_JS__*/", js);
+
+            MapaWebView.Source = new HtmlWebViewSource { Html = html };
+        }
+        catch (Exception ex)
+        {
+            _vm.KomunikatBledu = $"Nie udało się załadować zasobów mapy: {ex.Message}";
+        }
+    }
+
+    private static async Task<string> WczytajZasobTekstowyAsync(string nazwaPliku)
+    {
+        await using var stream = await FileSystem.OpenAppPackageFileAsync(nazwaPliku);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
+    }
+
+    private async void MapaWebView_Navigated(object? sender, WebNavigatedEventArgs e)
+    {
+        if (e.Result != WebNavigationResult.Success)
+            return;
+
+        _czyMapaZaladowana = true;
+
+        if (!string.IsNullOrWhiteSpace(_vm.OstatniJsonPojazdow) && _vm.OstatniJsonPojazdow != "[]")
+        {
+            await WywolajJsBezpiecznieAsync($"window.updateVehicles({_vm.OstatniJsonPojazdow});");
+        }
+
+        await WyslijOczekujacyCelAsync();
+    }
+
+    private void OnDaneNaMapeGotowe(string json)
+    {
+        if (!_czyMapaZaladowana || !_czyWidoczna)
+            return;
+
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            await WywolajJsBezpiecznieAsync($"window.updateVehicles({json});");
+        });
+    }
+
+    private void OnCelDoWskazaniaGotowy(CelMapy cel)
+    {
+        if (!_czyMapaZaladowana || !_czyWidoczna)
+            return;
+
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            _vm.PobierzOczekujacyCel();
+            await WskazCelNaMapieAsync(cel);
+        });
+    }
+
+    private void OnWidokZresetowany()
+    {
+        if (!_czyMapaZaladowana)
+            return;
+
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            await WywolajJsBezpiecznieAsync("window.resetView();");
+        });
+    }
+
+    private async Task WyslijOczekujacyCelAsync()
+    {
+        var cel = _vm.PobierzOczekujacyCel();
+        if (cel is not null)
+        {
+            await WskazCelNaMapieAsync(cel);
+        }
+    }
+
+    private Task WskazCelNaMapieAsync(CelMapy cel)
+    {
+        var idJs = JsonSerializer.Serialize(cel.Id ?? string.Empty);
+        var nazwaJs = JsonSerializer.Serialize(cel.Nazwa);
+        var latJs = cel.Lat.ToString("F6", CultureInfo.InvariantCulture);
+        var lonJs = cel.Lon.ToString("F6", CultureInfo.InvariantCulture);
+        var isStopJs = cel.CzyPrzystanek ? "true" : "false";
+
+        return WywolajJsBezpiecznieAsync(
+            $"window.focusTarget({idJs}, {latJs}, {lonJs}, {nazwaJs}, {isStopJs});"
+        );
+    }
+
+    private async Task WywolajJsBezpiecznieAsync(string skrypt)
+    {
+        try
+        {
+            await MapaWebView.EvaluateJavaScriptAsync(skrypt);
+        }
+        catch
+        {
+            // Ignoruj przejściowe błędy, jeśli WebView jest w trakcie nawigacji lub zamykania
+        }
     }
 }

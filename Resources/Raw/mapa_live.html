@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>UcieklMi – Mapa LIVE</title>
+  <style>
+/*__LEAFLET_CSS__*/
+
+    html, body, #map {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #e2e8f0;
+    }
+
+    .veh-div-icon {
+      background: transparent;
+      border: none;
+    }
+
+    .veh-wrap {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .veh-arrow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transform-origin: 50% 50%;
+      transition: transform 0.35s linear;
+    }
+
+    .veh-arrow::before {
+      content: "";
+      position: absolute;
+      top: -4px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-bottom: 8px solid #0f172a;
+    }
+
+    .veh-badge {
+      position: relative;
+      z-index: 1;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 5px;
+      border-radius: 12px;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 24px;
+      text-align: center;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 5px rgba(15, 23, 42, 0.35);
+      box-sizing: border-box;
+      white-space: nowrap;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .veh-badge.tram {
+      background-color: #0284c7;
+    }
+
+    .veh-badge.bus {
+      background-color: #059669;
+    }
+
+    .veh-wrap.selected .veh-badge {
+      transform: scale(1.22);
+      border-color: #fef08a;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.85), 0 3px 8px rgba(15, 23, 42, 0.45);
+    }
+
+    .stop-pin {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #dc2626;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.45);
+    }
+
+    .veh-popup {
+      font-size: 13px;
+      line-height: 1.45;
+      color: #0f172a;
+      min-width: 170px;
+    }
+
+    .veh-popup-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+
+    .veh-popup-type {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .veh-popup-type.tram { color: #0284c7; }
+    .veh-popup-type.bus { color: #059669; }
+
+    .veh-popup-meta {
+      font-size: 12px;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <script>
+/*__LEAFLET_JS__*/
+  </script>
+  <script>
+    (function () {
+      const KRAKOW_CENTER = [50.0614, 19.9366];
+      const map = L.map('map', {
+        center: KRAKOW_CENTER,
+        zoom: 13,
+        zoomControl: true
+      });
+
+        L.tileLayer('https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', {
+            maxZoom: 20,
+            attribution: '&copy; OpenStreetMap France | &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(map);
+
+      const markersById = new Map();
+      let selectedId = null;
+      let pendingFocusId = null;
+      let stopMarker = null;
+
+      function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function buildPopupHtml(v) {
+        const typeClass = v.isTram ? 'tram' : 'bus';
+        const bearingText = (v.bearing !== null && v.bearing !== undefined)
+          ? ` · Kurs: ${v.bearing}&deg;`
+          : '';
+        return (
+          `<div class="veh-popup">` +
+            `<div class="veh-popup-title">${escapeHtml(v.name || v.line || 'Pojazd')}</div>` +
+            `<div class="veh-popup-type ${typeClass}">${escapeHtml(v.type || '')}</div>` +
+            `<div class="veh-popup-meta">GPS: ${Number(v.lat).toFixed(5)}, ${Number(v.lon).toFixed(5)}${bearingText}</div>` +
+          `</div>`
+        );
+      }
+
+      function createVehicleIcon(v, isSelected) {
+        const typeClass = v.isTram ? 'tram' : 'bus';
+        const selectedClass = isSelected ? ' selected' : '';
+        const hasBearing = v.bearing !== null && v.bearing !== undefined;
+        const arrowStyle = hasBearing
+          ? `transform: rotate(${v.bearing}deg);`
+          : `display: none;`;
+
+        return L.divIcon({
+          className: 'veh-div-icon',
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+          popupAnchor: [0, -16],
+          html:
+            `<div class="veh-wrap${selectedClass}">` +
+              `<div class="veh-arrow" style="${arrowStyle}"></div>` +
+              `<div class="veh-badge ${typeClass}"><span class="veh-line">${escapeHtml(v.line || '?')}</span></div>` +
+            `</div>`
+        });
+      }
+
+      function applyElementUpdate(marker, v) {
+        const el = marker.getElement();
+        if (!el) return;
+
+        const wrap = el.querySelector('.veh-wrap');
+        if (wrap) {
+          wrap.classList.toggle('selected', v.id === selectedId);
+        }
+
+        const arrow = el.querySelector('.veh-arrow');
+        if (arrow) {
+          if (v.bearing !== null && v.bearing !== undefined) {
+            arrow.style.display = '';
+            arrow.style.transform = `rotate(${v.bearing}deg)`;
+          } else {
+            arrow.style.display = 'none';
+          }
+        }
+
+        const badge = el.querySelector('.veh-badge');
+        if (badge) {
+          badge.classList.toggle('tram', !!v.isTram);
+          badge.classList.toggle('bus', !v.isTram);
+        }
+
+        const lineEl = el.querySelector('.veh-line');
+        const nextLine = v.line || '?';
+        if (lineEl && lineEl.textContent !== nextLine) {
+          lineEl.textContent = nextLine;
+        }
+      }
+
+      function updateSelectionClasses(prevId, nextId) {
+        if (prevId && markersById.has(prevId)) {
+          const prevEl = markersById.get(prevId).getElement();
+          if (prevEl) {
+            const w = prevEl.querySelector('.veh-wrap');
+            if (w) w.classList.remove('selected');
+          }
+          markersById.get(prevId).setZIndexOffset(0);
+        }
+        if (nextId && markersById.has(nextId)) {
+          const nextEl = markersById.get(nextId).getElement();
+          if (nextEl) {
+            const w = nextEl.querySelector('.veh-wrap');
+            if (w) w.classList.add('selected');
+          }
+          markersById.get(nextId).setZIndexOffset(1000);
+        }
+      }
+
+      window.updateVehicles = function (vehicles) {
+        if (!Array.isArray(vehicles)) return;
+
+        const seenIds = new Set();
+
+        for (let i = 0; i < vehicles.length; i++) {
+          const v = vehicles[i];
+          if (!v || !v.id || typeof v.lat !== 'number' || typeof v.lon !== 'number') continue;
+
+          seenIds.add(v.id);
+          let marker = markersById.get(v.id);
+
+          if (marker) {
+            marker._vehData = v;
+            marker.setLatLng([v.lat, v.lon]);
+            applyElementUpdate(marker, v);
+            if (marker.isPopupOpen()) {
+              marker.setPopupContent(buildPopupHtml(v));
+            }
+          } else {
+            const isSel = v.id === selectedId;
+            marker = L.marker([v.lat, v.lon], {
+              icon: createVehicleIcon(v, isSel),
+              zIndexOffset: isSel ? 1000 : 0
+            });
+            marker._vehData = v;
+            marker.bindPopup(() => buildPopupHtml(marker._vehData));
+            marker.on('click', () => {
+              const prev = selectedId;
+              selectedId = v.id;
+              updateSelectionClasses(prev, selectedId);
+            });
+            marker.addTo(map);
+            markersById.set(v.id, marker);
+          }
+        }
+
+        // Usuń pojazdy, które zniknęły z aktualnego zbioru (lub zostały odfiltrowane)
+        for (const [id, marker] of markersById.entries()) {
+          if (!seenIds.has(id)) {
+            map.removeLayer(marker);
+            markersById.delete(id);
+          }
+        }
+
+        // Jeśli czekaliśmy na załadowanie wskazanego pojazdu z MainPage
+        if (pendingFocusId && markersById.has(pendingFocusId)) {
+          const m = markersById.get(pendingFocusId);
+          const d = m._vehData;
+          const prev = selectedId;
+          selectedId = pendingFocusId;
+          pendingFocusId = null;
+          updateSelectionClasses(prev, selectedId);
+          map.setView([d.lat, d.lon], Math.max(map.getZoom(), 16), { animate: true });
+          m.openPopup();
+        }
+      };
+
+      window.focusTarget = function (id, lat, lon, label, isStop) {
+        if (stopMarker) {
+          map.removeLayer(stopMarker);
+          stopMarker = null;
+        }
+
+        if (isStop) {
+          const prev = selectedId;
+          selectedId = null;
+          pendingFocusId = null;
+          updateSelectionClasses(prev, null);
+
+          stopMarker = L.marker([lat, lon], {
+            icon: L.divIcon({
+              className: 'veh-div-icon',
+              iconSize: [18, 18],
+              iconAnchor: [9, 9],
+              popupAnchor: [0, -10],
+              html: '<div class="stop-pin"></div>'
+            }),
+            zIndexOffset: 900
+          }).addTo(map);
+
+          stopMarker.bindPopup(
+            `<div class="veh-popup"><div class="veh-popup-title">${escapeHtml(label || 'Przystanek')}</div>` +
+            `<div class="veh-popup-meta">Lokalizacja przystanku · GPS: ${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}</div></div>`
+          ).openPopup();
+
+          map.setView([lat, lon], 16, { animate: true });
+          return;
+        }
+
+        const prev = selectedId;
+        selectedId = id || null;
+        updateSelectionClasses(prev, selectedId);
+        map.setView([lat, lon], 16, { animate: true });
+
+        if (id && markersById.has(id)) {
+          pendingFocusId = null;
+          markersById.get(id).openPopup();
+        } else {
+          pendingFocusId = id || null;
+        }
+      };
+
+      window.resetView = function () {
+        if (stopMarker) {
+          map.removeLayer(stopMarker);
+          stopMarker = null;
+        }
+        const prev = selectedId;
+        selectedId = null;
+        pendingFocusId = null;
+        updateSelectionClasses(prev, null);
+        map.setView(KRAKOW_CENTER, 13, { animate: true });
+      };
+    })();
+  </script>
+</body>
+</html>
+

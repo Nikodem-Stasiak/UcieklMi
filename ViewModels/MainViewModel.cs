@@ -9,6 +9,7 @@ namespace UcieklMi.ViewModels;
 public partial class MainViewModel : ObservableObject
 {
     private readonly KomunikacjaSerwis _serwis;
+    private readonly MapaViewModel _mapaVm;
 
     public ObservableCollection<PojazdDto> Pojazdy { get; } = [];
 
@@ -43,9 +44,10 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private Color _kolorStatusu = Color.FromArgb("#0284C7");
 
-    public MainViewModel(KomunikacjaSerwis serwis)
+    public MainViewModel(KomunikacjaSerwis serwis, MapaViewModel mapaVm)
     {
         _serwis = serwis;
+        _mapaVm = mapaVm;
     }
 
     private bool MoznaPobrac() => !IsBusy;
@@ -107,7 +109,8 @@ public partial class MainViewModel : ObservableObject
         if (pojazd is null || !pojazd.CzyMaLokalizacje)
             return;
 
-        await Shell.Current.Navigation.PushAsync(new MapaPage(pojazd));
+        _mapaVm.UstawCelDoWskazania(pojazd);
+        await Shell.Current.GoToAsync("//MapaPage");
     }
 
     private void WczytajListe(List<PojazdDto> lista, bool czyPlanowy)

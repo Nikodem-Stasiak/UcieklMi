@@ -21,9 +21,11 @@ namespace UcieklMi
     		builder.Logging.AddDebug();
 #endif
             builder.Services.AddSingleton<KomunikacjaSerwis>();
-            builder.Services.AddTransient<MainPage>();
             builder.Services.AddSingleton<MainViewModel>();
+            builder.Services.AddSingleton<MapaViewModel>();
+            builder.Services.AddTransient<MainPage>();
             builder.Services.AddTransient<CoToZnaczyPage>();
+            builder.Services.AddTransient<MapaPage>();
             return builder.Build();
         }
     }

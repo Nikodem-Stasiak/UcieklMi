@@ -4,23 +4,10 @@ namespace UcieklMi
 {
     public partial class App : Application
     {
-        private const string KluczMotywu = "wybrany_motyw";
-
         public App()
         {
             InitializeComponent();
-            ZaladujZapisanyMotyw();
-        }
-
-        private void ZaladujZapisanyMotyw()
-        {
-            var zapisany = Preferences.Default.Get(KluczMotywu, nameof(AppTheme.Unspecified));
-            UserAppTheme = zapisany switch
-            {
-                nameof(AppTheme.Dark) => AppTheme.Dark,
-                nameof(AppTheme.Light) => AppTheme.Light,
-                _ => AppTheme.Unspecified
-            };
+            UserAppTheme = AppTheme.Light;
         }
 
         public static void PrzelaczMotyw()
@@ -28,10 +15,7 @@ namespace UcieklMi
             if (Current is null) return;
 
             var czyCiemny = Current.RequestedTheme == AppTheme.Dark;
-            var nowyMotyw = czyCiemny ? AppTheme.Light : AppTheme.Dark;
-
-            Current.UserAppTheme = nowyMotyw;
-            Preferences.Default.Set(KluczMotywu, nowyMotyw.ToString());
+            Current.UserAppTheme = czyCiemny ? AppTheme.Light : AppTheme.Dark;
         }
 
         protected override Window CreateWindow(IActivationState? activationState)

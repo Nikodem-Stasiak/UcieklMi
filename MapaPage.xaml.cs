@@ -20,6 +20,11 @@ public partial class MapaPage : ContentPage
         _vm.DaneNaMapeGotowe += OnDaneNaMapeGotowe;
         _vm.CelDoWskazaniaGotowy += OnCelDoWskazaniaGotowy;
         _vm.WidokZresetowany += OnWidokZresetowany;
+
+        if (Application.Current is not null)
+        {
+            Application.Current.RequestedThemeChanged += OnThemeChanged;
+        }
     }
 
     protected override async void OnAppearing()
@@ -81,6 +86,8 @@ public partial class MapaPage : ContentPage
 
         _czyMapaZaladowana = true;
 
+        await ZastosujMotywMapyAsync();
+
         if (!string.IsNullOrWhiteSpace(_vm.OstatniJsonPojazdow) && _vm.OstatniJsonPojazdow != "[]")
         {
             await WywolajJsBezpiecznieAsync($"window.updateVehicles({_vm.OstatniJsonPojazdow});");
@@ -121,6 +128,23 @@ public partial class MapaPage : ContentPage
         {
             await WywolajJsBezpiecznieAsync("window.resetView();");
         });
+    }
+
+    private void OnThemeChanged(object? sender, AppThemeChangedEventArgs e)
+    {
+        if (!_czyMapaZaladowana)
+            return;
+
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            await ZastosujMotywMapyAsync();
+        });
+    }
+
+    private Task ZastosujMotywMapyAsync()
+    {
+        var czyCiemny = Application.Current?.RequestedTheme == AppTheme.Dark;
+        return WywolajJsBezpiecznieAsync($"window.setTheme({(czyCiemny ? "true" : "false")});");
     }
 
     private async Task WyslijOczekujacyCelAsync()

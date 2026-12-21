@@ -27,6 +27,43 @@
     <Color x:Key="Gray900">#212121</Color>
     <Color x:Key="Gray950">#141414</Color>
 
+    <!-- Paleta UcieklMi (jasny / ciemny) -->
+    <Color x:Key="AppBgLight">#F0F8FF</Color>
+    <Color x:Key="AppBgDark">#0B1220</Color>
+
+    <Color x:Key="SurfaceLight">#FFFFFF</Color>
+    <Color x:Key="SurfaceDark">#162032</Color>
+
+    <Color x:Key="SurfaceAltLight">#E0F2FE</Color>
+    <Color x:Key="SurfaceAltDark">#1E293B</Color>
+
+    <Color x:Key="BorderStrongLight">#7DD3FC</Color>
+    <Color x:Key="BorderStrongDark">#0284C7</Color>
+
+    <Color x:Key="BorderSoftLight">#BAE6FD</Color>
+    <Color x:Key="BorderSoftDark">#334155</Color>
+
+    <Color x:Key="TextPrimaryLight">#0F172A</Color>
+    <Color x:Key="TextPrimaryDark">#F1F5F9</Color>
+
+    <Color x:Key="TextSecondaryLight">#334155</Color>
+    <Color x:Key="TextSecondaryDark">#CBD5E1</Color>
+
+    <Color x:Key="TextAccentLight">#0369A1</Color>
+    <Color x:Key="TextAccentDark">#7DD3FC</Color>
+
+    <Color x:Key="TextPlaceholderLight">#94A3B8</Color>
+    <Color x:Key="TextPlaceholderDark">#64748B</Color>
+
+    <Color x:Key="AccentPrimaryLight">#0284C7</Color>
+    <Color x:Key="AccentPrimaryDark">#0284C7</Color>
+
+    <Color x:Key="AccentSecondaryLight">#38BDF8</Color>
+    <Color x:Key="AccentSecondaryDark">#0EA5E9</Color>
+
+    <Color x:Key="ErrorLight">#DC2626</Color>
+    <Color x:Key="ErrorDark">#F87171</Color>
+
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Primary}"/>
     <SolidColorBrush x:Key="SecondaryBrush" Color="{StaticResource Secondary}"/>
     <SolidColorBrush x:Key="TertiaryBrush" Color="{StaticResource Tertiary}"/>

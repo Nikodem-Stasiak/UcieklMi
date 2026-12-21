@@ -119,6 +119,56 @@
       font-size: 12px;
       color: #475569;
     }
+
+    /* Motyw ciemny mapy (kafelki OSM, kontrolki, popupy) */
+    body.dark, body.dark #map {
+      background: #0b1220;
+    }
+
+    body.dark .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+    }
+
+    body.dark .veh-arrow::before {
+      border-bottom-color: #f8fafc;
+    }
+
+    body.dark .leaflet-popup-content-wrapper,
+    body.dark .leaflet-popup-tip {
+      background: #162032;
+      color: #f1f5f9;
+      box-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+    }
+
+    body.dark .veh-popup {
+      color: #f1f5f9;
+    }
+
+    body.dark .veh-popup-type.tram { color: #7dd3fc; }
+    body.dark .veh-popup-type.bus { color: #34d399; }
+
+    body.dark .veh-popup-meta {
+      color: #cbd5e1;
+    }
+
+    body.dark .leaflet-control-zoom a {
+      background-color: #162032;
+      color: #f1f5f9;
+      border-color: #334155;
+    }
+
+    body.dark .leaflet-control-zoom a:hover {
+      background-color: #1e293b;
+    }
+
+    body.dark .leaflet-control-attribution {
+      background: rgba(15, 23, 42, 0.8);
+      color: #cbd5e1;
+    }
+
+    body.dark .leaflet-control-attribution a {
+      color: #7dd3fc;
+    }
   </style>
 </head>
 <body>
@@ -343,6 +393,10 @@
         } else {
           pendingFocusId = id || null;
         }
+      };
+
+      window.setTheme = function (isDark) {
+        document.body.classList.toggle('dark', !!isDark);
       };
 
       window.resetView = function () {

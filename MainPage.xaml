@@ -3,21 +3,21 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="UcieklMi.MainPage"
              Title="UcieklMi"
-             BackgroundColor="#F0F8FF">
+             BackgroundColor="{AppThemeBinding Light={StaticResource AppBgLight}, Dark={StaticResource AppBgDark}}">
 
 	<Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Padding="16" RowSpacing="10">
 
 		<!-- Pasek wyszukiwania przystanku -->
 		<Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
 			<Border Grid.Column="0"
-                    BackgroundColor="White"
-                    Stroke="#7DD3FC"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource BorderStrongLight}, Dark={StaticResource BorderStrongDark}}"
                     StrokeThickness="1.5"
                     StrokeShape="RoundRectangle 10"
                     Padding="8,0">
 				<Entry Placeholder="Wpisz przystanek (np. Teatr Bagatela)"
-                       PlaceholderColor="#94A3B8"
-                       TextColor="#0F172A"
+                       PlaceholderColor="{AppThemeBinding Light={StaticResource TextPlaceholderLight}, Dark={StaticResource TextPlaceholderDark}}"
+                       TextColor="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}"
                        Text="{Binding SzukanyPrzystanek}"
                        ReturnType="Search"
                        ReturnCommand="{Binding OdswiezCommand}" />
@@ -25,7 +25,7 @@
 
 			<Button Grid.Column="1"
                     Text="Szukaj"
-                    BackgroundColor="#0284C7"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource AccentPrimaryLight}, Dark={StaticResource AccentPrimaryDark}}"
                     TextColor="White"
                     FontAttributes="Bold"
                     CornerRadius="10"
@@ -33,8 +33,8 @@
 
 			<Button Grid.Column="2"
                     Text="✕"
-                    BackgroundColor="#E0F2FE"
-                    TextColor="#0369A1"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAltLight}, Dark={StaticResource SurfaceAltDark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}"
                     FontAttributes="Bold"
                     CornerRadius="10"
                     Command="{Binding WyczyscPrzystanekCommand}" />
@@ -43,21 +43,21 @@
 		<!-- Wybór godziny odjazdu -->
 		<HorizontalStackLayout Grid.Row="1" Spacing="8" VerticalOptions="Center">
 			<CheckBox IsChecked="{Binding CzyFiltrowacGodzine}"
-                      Color="#0284C7"
+                      Color="{AppThemeBinding Light={StaticResource AccentPrimaryLight}, Dark={StaticResource TextAccentDark}}"
                       VerticalOptions="Center" />
 			<Label Text="Szukaj od godziny:"
-                   TextColor="#0369A1"
+                   TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}"
                    FontSize="14"
                    FontAttributes="Bold"
                    VerticalOptions="Center" />
-			<Border BackgroundColor="White"
-                    Stroke="#7DD3FC"
+			<Border BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource BorderStrongLight}, Dark={StaticResource BorderStrongDark}}"
                     StrokeThickness="1.2"
                     StrokeShape="RoundRectangle 8"
                     Padding="6,0">
 				<TimePicker Time="{Binding WybranaGodzina}"
                             Format="HH:mm"
-                            TextColor="#0F172A"
+                            TextColor="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}"
                             IsEnabled="{Binding CzyFiltrowacGodzine}" />
 			</Border>
 		</HorizontalStackLayout>
@@ -68,12 +68,12 @@
                    Text="{Binding NaglowekListy}"
                    FontSize="16"
                    FontAttributes="Bold"
-                   TextColor="#0369A1"
+                   TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}"
                    VerticalOptions="Center" />
 
 			<Button Grid.Column="1"
                     Text="Odśwież"
-                    BackgroundColor="#38BDF8"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource AccentSecondaryLight}, Dark={StaticResource AccentSecondaryDark}}"
                     TextColor="White"
                     FontAttributes="Bold"
                     CornerRadius="8"
@@ -83,13 +83,13 @@
 		</Grid>
 
 		<ActivityIndicator Grid.Row="3"
-                           Color="#0284C7"
+                           Color="{AppThemeBinding Light={StaticResource AccentPrimaryLight}, Dark={StaticResource TextAccentDark}}"
                            IsRunning="{Binding IsBusy}"
                            IsVisible="{Binding IsBusy}" />
 
 		<Label Grid.Row="4"
                Text="{Binding KomunikatBledu}"
-               TextColor="#DC2626"
+               TextColor="{AppThemeBinding Light={StaticResource ErrorLight}, Dark={StaticResource ErrorDark}}"
                FontAttributes="Bold"
                FontSize="13"
                HorizontalTextAlignment="Center" />
@@ -98,8 +98,8 @@
 		<CollectionView Grid.Row="5" ItemsSource="{Binding Pojazdy}">
 			<CollectionView.ItemTemplate>
 				<DataTemplate>
-					<Border BackgroundColor="White"
-                            Stroke="#BAE6FD"
+					<Border BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource BorderSoftLight}, Dark={StaticResource BorderSoftDark}}"
                             StrokeThickness="1.2"
                             StrokeShape="RoundRectangle 12"
                             Padding="14"
@@ -114,18 +114,18 @@
 							<Label Text="{Binding LiniaIKierunek}"
                                    FontSize="17"
                                    FontAttributes="Bold"
-                                   TextColor="#0F172A" />
+                                   TextColor="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}" />
 							<Label Text="{Binding TypPojazdu}"
                                    FontSize="13"
                                    FontAttributes="Bold"
-                                   TextColor="#0284C7" />
+                                   TextColor="{AppThemeBinding Light={StaticResource AccentPrimaryLight}, Dark={StaticResource TextAccentDark}}" />
 							<Label Text="{Binding WspolrzedneTekst}"
                                    FontSize="13"
-                                   TextColor="#334155" />
+                                   TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}" />
 							<Label Text="📍 Kliknij, aby zobaczyć na mapie"
                                    FontSize="12"
                                    FontAttributes="Italic"
-                                   TextColor="#0284C7"
+                                   TextColor="{AppThemeBinding Light={StaticResource AccentPrimaryLight}, Dark={StaticResource TextAccentDark}}"
                                    IsVisible="{Binding CzyMaLokalizacje}" />
 						</VerticalStackLayout>
 					</Border>

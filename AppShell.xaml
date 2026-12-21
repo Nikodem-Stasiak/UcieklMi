@@ -4,6 +4,12 @@
        xmlns:local="clr-namespace:UcieklMi"
        x:Class="UcieklMi.AppShell">
 
+	<Shell.ToolbarItems>
+		<ToolbarItem x:Name="MotywToolbarItem"
+                     Text="Ciemny"
+                     Clicked="PrzelaczMotyw_Clicked" />
+	</Shell.ToolbarItems>
+
 	<TabBar>
 		<ShellContent Title="Pojazdy"
                       ContentTemplate="{DataTemplate local:MainPage}"

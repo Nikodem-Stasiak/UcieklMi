@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="UcieklMi.MapaPage"
              Title="Mapa LIVE"
-             BackgroundColor="#F0F8FF">
+             BackgroundColor="{AppThemeBinding Light={StaticResource AppBgLight}, Dark={StaticResource AppBgDark}}">
 
     <Grid RowDefinitions="Auto,Auto,Auto,*" Padding="12" RowSpacing="8">
 
@@ -43,23 +43,23 @@
                     Command="{Binding UstawFiltrAutobusyCommand}" />
 
             <Border Grid.Column="3"
-                    BackgroundColor="White"
-                    Stroke="#7DD3FC"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource BorderStrongLight}, Dark={StaticResource BorderStrongDark}}"
                     StrokeThickness="1.2"
                     StrokeShape="RoundRectangle 8"
                     Padding="8,0"
                     HeightRequest="38">
                 <Entry Placeholder="Filtruj linię (np. 52, 130)"
-                       PlaceholderColor="#94A3B8"
-                       TextColor="#0F172A"
+                       PlaceholderColor="{AppThemeBinding Light={StaticResource TextPlaceholderLight}, Dark={StaticResource TextPlaceholderDark}}"
+                       TextColor="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}"
                        FontSize="13"
                        Text="{Binding FiltrLinii}" />
             </Border>
 
             <Button Grid.Column="4"
                     Text="✕"
-                    BackgroundColor="#E0F2FE"
-                    TextColor="#0369A1"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAltLight}, Dark={StaticResource SurfaceAltDark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}"
                     FontAttributes="Bold"
                     CornerRadius="8"
                     WidthRequest="38"
@@ -74,9 +74,9 @@
                 <Label Text="{Binding KomunikatStatusu}"
                        FontSize="13"
                        FontAttributes="Bold"
-                       TextColor="#0369A1"
+                       TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}"
                        VerticalOptions="Center" />
-                <ActivityIndicator Color="#0284C7"
+                <ActivityIndicator Color="{AppThemeBinding Light={StaticResource AccentPrimaryLight}, Dark={StaticResource TextAccentDark}}"
                                    IsRunning="{Binding IsBusy}"
                                    IsVisible="{Binding IsBusy}"
                                    WidthRequest="18"
@@ -86,18 +86,18 @@
 
             <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
                 <CheckBox IsChecked="{Binding CzyAutoOdswiezanie}"
-                          Color="#0284C7"
+                          Color="{AppThemeBinding Light={StaticResource AccentPrimaryLight}, Dark={StaticResource TextAccentDark}}"
                           VerticalOptions="Center" />
                 <Label Text="Auto (10s)"
                        FontSize="13"
-                       TextColor="#334155"
+                       TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}"
                        VerticalOptions="Center" />
             </HorizontalStackLayout>
 
             <Button Grid.Column="2"
                     Text="Kraków"
-                    BackgroundColor="#E0F2FE"
-                    TextColor="#0369A1"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAltLight}, Dark={StaticResource SurfaceAltDark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}"
                     FontAttributes="Bold"
                     FontSize="12"
                     CornerRadius="8"
@@ -107,7 +107,7 @@
 
             <Button Grid.Column="3"
                     Text="Odśwież"
-                    BackgroundColor="#38BDF8"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource AccentSecondaryLight}, Dark={StaticResource AccentSecondaryDark}}"
                     TextColor="White"
                     FontAttributes="Bold"
                     FontSize="12"
@@ -121,14 +121,14 @@
         <Label Grid.Row="2"
                Text="{Binding KomunikatBledu}"
                IsVisible="{Binding CzyJestBlad}"
-               TextColor="#DC2626"
+               TextColor="{AppThemeBinding Light={StaticResource ErrorLight}, Dark={StaticResource ErrorDark}}"
                FontAttributes="Bold"
                FontSize="12"
                HorizontalTextAlignment="Center" />
 
         <!-- Wiersz 3: Mapa OpenStreetMap (Leaflet) -->
         <Border Grid.Row="3"
-                Stroke="#7DD3FC"
+                Stroke="{AppThemeBinding Light={StaticResource BorderStrongLight}, Dark={StaticResource BorderStrongDark}}"
                 StrokeThickness="1.5"
                 StrokeShape="RoundRectangle 12">
             <WebView x:Name="MapaWebView"

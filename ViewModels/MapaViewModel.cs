@@ -69,8 +69,14 @@ public partial class MapaViewModel : ObservableObject
 
     private static readonly Color KolorAktywnyTlo = Color.FromArgb("#0284C7");
     private static readonly Color KolorAktywnyAutobusTlo = Color.FromArgb("#059669");
-    private static readonly Color KolorNieaktywnyTlo = Color.FromArgb("#E0F2FE");
-    private static readonly Color KolorNieaktywnyTekst = Color.FromArgb("#0369A1");
+    private static readonly Color KolorNieaktywnyTloJasny = Color.FromArgb("#E0F2FE");
+    private static readonly Color KolorNieaktywnyTekstJasny = Color.FromArgb("#0369A1");
+    private static readonly Color KolorNieaktywnyTloCiemny = Color.FromArgb("#1E293B");
+    private static readonly Color KolorNieaktywnyTekstCiemny = Color.FromArgb("#7DD3FC");
+
+    private static bool CzyCiemnyMotyw => Application.Current?.RequestedTheme == AppTheme.Dark;
+    private static Color KolorNieaktywnyTlo => CzyCiemnyMotyw ? KolorNieaktywnyTloCiemny : KolorNieaktywnyTloJasny;
+    private static Color KolorNieaktywnyTekst => CzyCiemnyMotyw ? KolorNieaktywnyTekstCiemny : KolorNieaktywnyTekstJasny;
 
     public Color KolorWszystkie => FiltrTypu == TypFiltraMapy.Wszystkie ? KolorAktywnyTlo : KolorNieaktywnyTlo;
     public Color KolorTekstuWszystkie => FiltrTypu == TypFiltraMapy.Wszystkie ? Colors.White : KolorNieaktywnyTekst;
@@ -84,6 +90,21 @@ public partial class MapaViewModel : ObservableObject
     public MapaViewModel(KomunikacjaSerwis serwis)
     {
         _serwis = serwis;
+
+        if (Application.Current is not null)
+        {
+            Application.Current.RequestedThemeChanged += (_, _) => OdswiezKoloryFiltrow();
+        }
+    }
+
+    private void OdswiezKoloryFiltrow()
+    {
+        OnPropertyChanged(nameof(KolorWszystkie));
+        OnPropertyChanged(nameof(KolorTekstuWszystkie));
+        OnPropertyChanged(nameof(KolorTramwaje));
+        OnPropertyChanged(nameof(KolorTekstuTramwaje));
+        OnPropertyChanged(nameof(KolorAutobusy));
+        OnPropertyChanged(nameof(KolorTekstuAutobusy));
     }
 
     partial void OnFiltrTypuChanged(TypFiltraMapy value) => ZastosujFiltryNatychmiast();

@@ -3,15 +3,15 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="UcieklMi.CoToZnaczyPage"
              Title="Co to znaczy"
-             BackgroundColor="#F0F8FF">
+             BackgroundColor="{AppThemeBinding Light={StaticResource AppBgLight}, Dark={StaticResource AppBgDark}}">
 
     <VerticalStackLayout Padding="20" Spacing="16">
         <Label Text="Ocena ruchu w mieście"
                FontSize="24"
                FontAttributes="Bold"
-               TextColor="#0369A1" />
+               TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}" />
 
-        <Border BackgroundColor="White"
+        <Border BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}"
                 StrokeThickness="2"
                 Stroke="{Binding KolorStatusu}"
                 StrokeShape="RoundRectangle 14"
@@ -20,19 +20,19 @@
                 <Label Text="{Binding LiczbaPojazdow, StringFormat='Liczba pozycji: {0}'}"
                        FontSize="18"
                        FontAttributes="Bold"
-                       TextColor="#0F172A" />
+                       TextColor="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}" />
                 <Label Text="{Binding StatusRuchu}"
                        TextColor="{Binding KolorStatusu}"
                        FontSize="16"
                        FontAttributes="Bold" />
                 <Label Text="{Binding RadaDlaMieszkanca}"
                        FontSize="15"
-                       TextColor="#334155" />
+                       TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}" />
             </VerticalStackLayout>
         </Border>
 
-        <Border BackgroundColor="White"
-                Stroke="#BAE6FD"
+        <Border BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}"
+                Stroke="{AppThemeBinding Light={StaticResource BorderSoftLight}, Dark={StaticResource BorderSoftDark}}"
                 StrokeThickness="1.2"
                 StrokeShape="RoundRectangle 14"
                 Padding="16">
@@ -40,10 +40,13 @@
                 <Label Text="Progi oceny:"
                        FontSize="16"
                        FontAttributes="Bold"
-                       TextColor="#0369A1" />
-                <Label Text="• Poniżej 100 pojazdów – niski ruch (czerwony)" TextColor="#334155" />
-                <Label Text="• 100–299 pojazdów – standardowy ruch (pomarańczowy)" TextColor="#334155" />
-                <Label Text="• 300 i więcej – wysoka częstotliwość (zielony)" TextColor="#334155" />
+                       TextColor="{AppThemeBinding Light={StaticResource TextAccentLight}, Dark={StaticResource TextAccentDark}}" />
+                <Label Text="• Poniżej 100 pojazdów – niski ruch (czerwony)"
+                       TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}" />
+                <Label Text="• 100–299 pojazdów – standardowy ruch (pomarańczowy)"
+                       TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}" />
+                <Label Text="• 300 i więcej – wysoka częstotliwość (zielony)"
+                       TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}" />
             </VerticalStackLayout>
         </Border>
     </VerticalStackLayout>

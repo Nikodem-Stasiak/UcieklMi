@@ -31,13 +31,16 @@ public partial class MapaViewModel : ObservableObject
     private List<PojazdDto> _wszystkiePojazdy = [];
     private CancellationTokenSource? _pollingCts;
     private DateTime? _ostatniaAktualizacja;
+    private bool _przystankiZaladowane;
 
     public event Action<string>? DaneNaMapeGotowe;
+    public event Action<string>? PrzystankiNaMapeGotowe;
     public event Action<CelMapy>? CelDoWskazaniaGotowy;
     public event Action? WidokZresetowany;
 
     public CelMapy? OczekujacyCel { get; private set; }
     public string OstatniJsonPojazdow { get; private set; } = "[]";
+    public string OstatniJsonPrzystankow { get; private set; } = "[]";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(OdswiezTerazCommand))]
@@ -259,6 +262,17 @@ public partial class MapaViewModel : ObservableObject
             _ostatniaAktualizacja = DateTime.Now;
             KomunikatBledu = wynik.KomunikatBledu ?? string.Empty;
 
+            if (!_przystankiZaladowane)
+            {
+                var przystanki = await _serwis.PobierzPrzystankiDoMapyAsync(ct);
+                if (przystanki.Count > 0)
+                {
+                    _przystankiZaladowane = true;
+                    OstatniJsonPrzystankow = JsonSerializer.Serialize(przystanki);
+                    PrzystankiNaMapeGotowe?.Invoke(OstatniJsonPrzystankow);
+                }
+            }
+
             ZastosujFiltryNatychmiast();
         }
         catch (OperationCanceledException)
@@ -274,6 +288,53 @@ public partial class MapaViewModel : ObservableObject
             IsBusy = false;
             _odswiezLock.Release();
         }
+    }
+
+    public async Task<string> PobierzOdjazdyDlaPrzystankuJsonAsync(string nazwaPrzystanku)
+    {
+        try
+        {
+            var odjazdy = await _serwis.PobierzOdjazdyDlaPrzystankuMapyAsync(
+                nazwaPrzystanku, _pollingCts?.Token ?? CancellationToken.None);
+            return JsonSerializer.Serialize(odjazdy);
+        }
+        catch
+        {
+            return "[]";
+        }
+    }
+
+    public bool WskazPojazdZPrzystanku(string? tripId, string? vehicleId, string? line, double? stopLat, double? stopLon)
+    {
+        PojazdDto? znaleziony = null;
+
+        if (!string.IsNullOrWhiteSpace(tripId))
+            znaleziony = _wszystkiePojazdy.FirstOrDefault(p => string.Equals(p.TripId, tripId, StringComparison.Ordinal));
+
+        if (znaleziony is null && !string.IsNullOrWhiteSpace(vehicleId))
+            znaleziony = _wszystkiePojazdy.FirstOrDefault(p => string.Equals(p.VehicleId, vehicleId, StringComparison.Ordinal));
+
+        if (znaleziony is null && !string.IsNullOrWhiteSpace(line))
+        {
+            var kandydaci = _wszystkiePojazdy
+                .Where(p => string.Equals(p.NumerLinii, line, StringComparison.OrdinalIgnoreCase) && p.CzyMaLokalizacje)
+                .ToList();
+
+            if (kandydaci.Count > 0)
+            {
+                znaleziony = (stopLat.HasValue && stopLon.HasValue)
+                    ? kandydaci.OrderBy(p =>
+                        Math.Pow(p.SzerokoscGps!.Value - stopLat.Value, 2) +
+                        Math.Pow(p.DlugoscGps!.Value - stopLon.Value, 2)).First()
+                    : kandydaci.First();
+            }
+        }
+
+        if (znaleziony is null || !znaleziony.CzyMaLokalizacje)
+            return false;
+
+        UstawCelDoWskazania(znaleziony);
+        return true;
     }
 
     private void ZastosujFiltryNatychmiast()
@@ -297,7 +358,9 @@ public partial class MapaViewModel : ObservableObject
                 IsTram: p.CzyTramwaj,
                 Lat: p.SzerokoscGps!.Value,
                 Lon: p.DlugoscGps!.Value,
-                Bearing: p.KierunekStopnie
+                Bearing: p.KierunekStopnie,
+                TripId: p.TripId,
+                VehicleId: p.VehicleId
             ))
             .ToList();
 

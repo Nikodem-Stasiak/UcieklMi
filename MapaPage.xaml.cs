@@ -18,6 +18,7 @@ public partial class MapaPage : ContentPage
         BindingContext = _vm;
 
         _vm.DaneNaMapeGotowe += OnDaneNaMapeGotowe;
+        _vm.PrzystankiNaMapeGotowe += OnPrzystankiNaMapeGotowe;
         _vm.CelDoWskazaniaGotowy += OnCelDoWskazaniaGotowy;
         _vm.WidokZresetowany += OnWidokZresetowany;
 
@@ -88,12 +89,76 @@ public partial class MapaPage : ContentPage
 
         await ZastosujMotywMapyAsync();
 
+        if (!string.IsNullOrWhiteSpace(_vm.OstatniJsonPrzystankow) && _vm.OstatniJsonPrzystankow != "[]")
+        {
+            await WywolajJsBezpiecznieAsync($"window.setStops({_vm.OstatniJsonPrzystankow});");
+        }
+
         if (!string.IsNullOrWhiteSpace(_vm.OstatniJsonPojazdow) && _vm.OstatniJsonPojazdow != "[]")
         {
             await WywolajJsBezpiecznieAsync($"window.updateVehicles({_vm.OstatniJsonPojazdow});");
         }
 
         await WyslijOczekujacyCelAsync();
+    }
+
+    private async void MapaWebView_Navigating(object? sender, WebNavigatingEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(e.Url) || !e.Url.StartsWith("app://", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        e.Cancel = true;
+
+        if (!Uri.TryCreate(e.Url, UriKind.Absolute, out var uri))
+            return;
+
+        var parametry = ParsujParametryQuery(uri.Query);
+
+        if (uri.Host.Equals("stop", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!parametry.TryGetValue("name", out var nazwa) || string.IsNullOrWhiteSpace(nazwa))
+                return;
+
+            var odjazdyJson = await _vm.PobierzOdjazdyDlaPrzystankuJsonAsync(nazwa);
+            var nazwaJs = JsonSerializer.Serialize(nazwa);
+            await WywolajJsBezpiecznieAsync($"window.showStopDepartures({nazwaJs}, {odjazdyJson});");
+        }
+        else if (uri.Host.Equals("jump", StringComparison.OrdinalIgnoreCase))
+        {
+            parametry.TryGetValue("tripId", out var tripId);
+            parametry.TryGetValue("vehicleId", out var vehicleId);
+            parametry.TryGetValue("line", out var line);
+
+            double? stopLat = parametry.TryGetValue("lat", out var latStr) &&
+                              double.TryParse(latStr, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLat)
+                ? parsedLat : null;
+            double? stopLon = parametry.TryGetValue("lon", out var lonStr) &&
+                              double.TryParse(lonStr, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLon)
+                ? parsedLon : null;
+
+            var znaleziono = _vm.WskazPojazdZPrzystanku(tripId, vehicleId, line, stopLat, stopLon);
+            if (!znaleziono)
+            {
+                await WywolajJsBezpiecznieAsync("window.showJumpNotFound();");
+            }
+        }
+    }
+
+    private static Dictionary<string, string> ParsujParametryQuery(string query)
+    {
+        var wynik = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(query))
+            return wynik;
+
+        foreach (var para in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var idx = para.IndexOf('=');
+            if (idx <= 0) continue;
+            var klucz = Uri.UnescapeDataString(para[..idx].Replace('+', ' '));
+            var wartosc = Uri.UnescapeDataString(para[(idx + 1)..].Replace('+', ' '));
+            wynik[klucz] = wartosc;
+        }
+        return wynik;
     }
 
     private void OnDaneNaMapeGotowe(string json)
@@ -104,6 +169,17 @@ public partial class MapaPage : ContentPage
         MainThread.BeginInvokeOnMainThread(async () =>
         {
             await WywolajJsBezpiecznieAsync($"window.updateVehicles({json});");
+        });
+    }
+
+    private void OnPrzystankiNaMapeGotowe(string json)
+    {
+        if (!_czyMapaZaladowana || !_czyWidoczna)
+            return;
+
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            await WywolajJsBezpiecznieAsync($"window.setStops({json});");
         });
     }
 

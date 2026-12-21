@@ -191,6 +191,119 @@ public class KomunikacjaSerwis
         );
     }
 
+    // --- 3. PRZYSTANKI DO MAPY (POGRUPOWANE PO NAZWIE) ---
+    public async Task<List<MapaPrzystanekJsDto>> PobierzPrzystankiDoMapyAsync(CancellationToken ct = default)
+    {
+        await ZaladujSlownikiAsync(ct);
+
+        if (_przystanki.Count == 0)
+            return [];
+
+        return _przystanki.Values
+            .Where(p => p.Lat.HasValue && p.Lon.HasValue && !string.IsNullOrWhiteSpace(p.Nazwa))
+            .GroupBy(p => p.Nazwa, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new MapaPrzystanekJsDto(
+                Name: g.First().Nazwa,
+                Lat: g.Average(x => x.Lat!.Value),
+                Lon: g.Average(x => x.Lon!.Value)
+            ))
+            .ToList();
+    }
+
+    // --- 4. ODJAZDY LIVE DLA KLIKNIĘTEGO PRZYSTANKU NA MAPIE ---
+    public async Task<List<PrzystanekOdjazdJsDto>> PobierzOdjazdyDlaPrzystankuMapyAsync(
+        string nazwaPrzystanku, CancellationToken ct = default)
+    {
+        await ZaladujSlownikiAsync(ct);
+
+        var stopIds = _przystanki
+            .Where(kv => kv.Value.Nazwa.Equals(nazwaPrzystanku, StringComparison.OrdinalIgnoreCase))
+            .Select(kv => kv.Key)
+            .ToHashSet();
+
+        if (stopIds.Count == 0)
+            return [];
+
+        var terazUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var minUnix = terazUnix - 30;
+
+        var tramTask = PobierzOdjazdyMapyZFeedAsync(TripUpdatesT, stopIds, minUnix, terazUnix, "Tramwaj", czyTramwaj: true, ct);
+        var busTask = PobierzOdjazdyMapyZFeedAsync(TripUpdatesA, stopIds, minUnix, terazUnix, "Autobus", czyTramwaj: false, ct);
+
+        await Task.WhenAll(tramTask, busTask);
+
+        var wszystkie = new List<(long CzasUnix, PrzystanekOdjazdJsDto Dto)>();
+        wszystkie.AddRange(tramTask.Result);
+        wszystkie.AddRange(busTask.Result);
+
+        var widziane = new HashSet<string>();
+        var wynik = new List<PrzystanekOdjazdJsDto>();
+
+        foreach (var item in wszystkie.OrderBy(x => x.CzasUnix))
+        {
+            var d = item.Dto;
+            var klucz = $"{d.Line}|{d.Direction}|{d.Time}";
+            if (!widziane.Add(klucz)) continue;
+
+            wynik.Add(d);
+            if (wynik.Count >= 18) break;
+        }
+
+        return wynik;
+    }
+
+    private async Task<List<(long CzasUnix, PrzystanekOdjazdJsDto Dto)>> PobierzOdjazdyMapyZFeedAsync(
+        string url, HashSet<string> stopIds, long minUnix, long terazUnix, string typ, bool czyTramwaj, CancellationToken ct)
+    {
+        List<GtfsEntity>? entities;
+        if (_ostatniFeed.TryGetValue(url, out var cache)
+            && DateTimeOffset.UtcNow - cache.Czas <= TimeSpan.FromSeconds(10))
+        {
+            entities = cache.Entities;
+        }
+        else
+        {
+            var (pobrane, blad) = await PobierzFeedAsync(url, ct);
+            if (blad != null || pobrane is null)
+                return [];
+            entities = pobrane;
+        }
+
+        var wynik = new List<(long, PrzystanekOdjazdJsDto)>();
+
+        foreach (var entity in entities)
+        {
+            var tu = entity.TripUpdate;
+            if (tu is null || tu.StopTimes.Count == 0) continue;
+
+            foreach (var st in tu.StopTimes)
+            {
+                if (string.IsNullOrWhiteSpace(st.StopId) || !stopIds.Contains(st.StopId))
+                    continue;
+
+                long czasUnix = st.DepartureTime > 0 ? st.DepartureTime : st.ArrivalTime;
+                if (czasUnix < minUnix) continue;
+
+                var zaMinut = (int)Math.Max(0, Math.Round((czasUnix - terazUnix) / 60.0));
+                var godzina = DateTimeOffset.FromUnixTimeSeconds(czasUnix).ToLocalTime().ToString("HH:mm");
+                var (_, kierunek, numerKrotki) = PobierzNazweLiniiIKierunku(tu.RouteId, tu.TripId, null);
+
+                wynik.Add((czasUnix, new PrzystanekOdjazdJsDto(
+                    Line: numerKrotki,
+                    Direction: kierunek,
+                    Type: typ,
+                    IsTram: czyTramwaj,
+                    Minutes: zaMinut,
+                    Time: godzina,
+                    TripId: tu.TripId,
+                    VehicleId: tu.VehicleId
+                )));
+            }
+        }
+
+        return wynik;
+    }
+
     // --- PARSOWANIE GTFS-RT (PROTOBUF) ---
     private async Task<(List<PojazdDto> Lista, string? Blad)> PobierzPozycjeZPlikuAsync(
         string url, string typ, bool czyTramwaj, CancellationToken ct = default)
@@ -221,6 +334,8 @@ public class KomunikacjaSerwis
                 TypPojazdu = typ,
                 NumerLinii = numerKrotki,
                 Kierunek = kierunek,
+                TripId = v.TripId,
+                VehicleId = v.VehicleId,
                 CzyTramwaj = czyTramwaj,
                 CzyPlanowy = false,
                 InfoDodatkowe = $"LIVE · GPS: {v.Lat.Value:F5}, {v.Lon.Value:F5}"
@@ -664,6 +779,7 @@ public class KomunikacjaSerwis
     {
         public string? TripId;
         public string? RouteId;
+        public string? VehicleId;
         public List<GtfsStopTime> StopTimes { get; } = [];
     }
 
@@ -776,6 +892,7 @@ public class KomunikacjaSerwis
                 var (field, wire) = ReadTag(data, ref pos);
                 if (field == 1 && wire == 2) ParseTrip(ReadBytes(data, ref pos), out tu.TripId, out tu.RouteId);
                 else if (field == 2 && wire == 2) tu.StopTimes.Add(ParseStopTime(ReadBytes(data, ref pos)));
+                else if (field == 3 && wire == 2) ParseVehicleDescriptor(ReadBytes(data, ref pos), out tu.VehicleId, out _);
                 else Skip(data, ref pos, wire);
             }
             return tu;

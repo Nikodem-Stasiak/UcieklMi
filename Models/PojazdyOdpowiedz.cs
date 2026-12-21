@@ -20,6 +20,8 @@ public record PojazdDto(
     public string TypPojazdu { get; init; } = string.Empty;
     public string NumerLinii { get; init; } = string.Empty;
     public string Kierunek { get; init; } = string.Empty;
+    public string? TripId { get; init; }
+    public string? VehicleId { get; init; }
     public bool CzyTramwaj { get; init; }
     public bool CzyPlanowy { get; init; }
     public bool CzyLokalizacjaPrzystanku { get; init; }
@@ -35,7 +37,7 @@ public record PojazdDto(
         : $"LIVE · GPS: {SzerokoscGps:F5}, {DlugoscGps:F5}";
 }
 
-// --- Lekki obiekt przekazywany do Leaflet (JSON) ---
+// --- Lekkie obiekty przekazywane do Leaflet (JSON) ---
 public record MapaPojazdJsDto(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("line")] string Line,
@@ -44,7 +46,26 @@ public record MapaPojazdJsDto(
     [property: JsonPropertyName("isTram")] bool IsTram,
     [property: JsonPropertyName("lat")] double Lat,
     [property: JsonPropertyName("lon")] double Lon,
-    [property: JsonPropertyName("bearing")] int? Bearing
+    [property: JsonPropertyName("bearing")] int? Bearing,
+    [property: JsonPropertyName("tripId")] string? TripId,
+    [property: JsonPropertyName("vehicleId")] string? VehicleId
+);
+
+public record MapaPrzystanekJsDto(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("lat")] double Lat,
+    [property: JsonPropertyName("lon")] double Lon
+);
+
+public record PrzystanekOdjazdJsDto(
+    [property: JsonPropertyName("line")] string Line,
+    [property: JsonPropertyName("direction")] string Direction,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("isTram")] bool IsTram,
+    [property: JsonPropertyName("minutes")] int Minutes,
+    [property: JsonPropertyName("time")] string Time,
+    [property: JsonPropertyName("tripId")] string? TripId,
+    [property: JsonPropertyName("vehicleId")] string? VehicleId
 );
 
 // --- 2. Wyszukiwanie przystanku (autocomplete) ---

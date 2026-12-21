@@ -120,6 +120,106 @@
       color: #475569;
     }
 
+    /* Popup przystanku i klikalna lista odjazdów */
+    .stop-popup {
+      min-width: 220px;
+      max-width: 280px;
+      color: #0f172a;
+      font-size: 12.5px;
+    }
+
+    .stop-popup-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 6px;
+    }
+
+    .stop-lines-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .stop-line-chip {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .stop-line-chip.tram { background: #0284c7; }
+    .stop-line-chip.bus { background: #059669; }
+
+    .stop-dep-list {
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .stop-dep-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .stop-dep-row:hover {
+      background: #e0f2fe;
+      border-color: #7dd3fc;
+    }
+
+    .stop-dep-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .stop-dep-dir {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+
+    .stop-dep-time {
+      flex-shrink: 0;
+      font-weight: 700;
+      font-size: 11.5px;
+      color: #0369a1;
+      text-align: right;
+    }
+
+    .stop-dep-sub {
+      font-weight: 400;
+      color: #64748b;
+      margin-left: 3px;
+    }
+
+    .stop-note {
+      font-size: 11.5px;
+      color: #64748b;
+      margin-top: 6px;
+      font-style: italic;
+    }
+
+    .stop-note.warn {
+      color: #d97706;
+      font-style: normal;
+      font-weight: 600;
+    }
+
     /* Motyw ciemny mapy (kafelki OSM, kontrolki, popupy) */
     body.dark, body.dark #map {
       background: #0b1220;
@@ -149,6 +249,33 @@
 
     body.dark .veh-popup-meta {
       color: #cbd5e1;
+    }
+
+    body.dark .stop-popup {
+      color: #f1f5f9;
+    }
+
+    body.dark .stop-dep-row {
+      background: #1e293b;
+      color: #f1f5f9;
+    }
+
+    body.dark .stop-dep-row:hover {
+      background: #0f3a5d;
+      border-color: #0284c7;
+    }
+
+    body.dark .stop-dep-time {
+      color: #7dd3fc;
+    }
+
+    body.dark .stop-dep-sub,
+    body.dark .stop-note {
+      color: #94a3b8;
+    }
+
+    body.dark .stop-note.warn {
+      color: #fbbf24;
     }
 
     body.dark .leaflet-control-zoom a {
@@ -192,6 +319,12 @@
         }).addTo(map);
 
       const markersById = new Map();
+      const stopsLayer = L.layerGroup().addTo(map);
+      const stopMarkersByName = new Map();
+      const STOP_MIN_ZOOM = 15;
+      let allStops = [];
+      let activeStopPopup = null;
+      let activeStopCoords = null;
       let selectedId = null;
       let pendingFocusId = null;
       let stopMarker = null;
@@ -395,8 +528,213 @@
         }
       };
 
+      function renderVisibleStops() {
+        const zoom = map.getZoom();
+        if (zoom < STOP_MIN_ZOOM || allStops.length === 0) {
+          stopsLayer.clearLayers();
+          stopMarkersByName.clear();
+          return;
+        }
+
+        const bounds = map.getBounds().pad(0.15);
+        const isDark = document.body.classList.contains('dark');
+        const fill = isDark ? '#1e293b' : '#ffffff';
+        const stroke = isDark ? '#7dd3fc' : '#0369a1';
+        const seen = new Set();
+
+        for (let i = 0; i < allStops.length; i++) {
+          const s = allStops[i];
+          if (!bounds.contains([s.lat, s.lon])) continue;
+
+          seen.add(s.name);
+          if (stopMarkersByName.has(s.name)) {
+            stopMarkersByName.get(s.name).setStyle({ fillColor: fill, color: stroke });
+            continue;
+          }
+
+          const dot = L.circleMarker([s.lat, s.lon], {
+            radius: 6,
+            fillColor: fill,
+            color: stroke,
+            weight: 2,
+            opacity: 0.95,
+            fillOpacity: 0.95
+          });
+
+          dot.bindTooltip(escapeHtml(s.name), { direction: 'top', offset: [0, -6] });
+          dot.bindPopup(() =>
+            `<div class="stop-popup">` +
+              `<div class="stop-popup-title">${escapeHtml(s.name)}</div>` +
+              `<div class="stop-note">Pobieranie najbliższych odjazdów…</div>` +
+            `</div>`
+          );
+
+          dot.on('click', () => {
+            activeStopPopup = dot;
+            activeStopCoords = { lat: s.lat, lon: s.lon };
+            window.location.href = 'app://stop?name=' + encodeURIComponent(s.name);
+          });
+
+          dot.addTo(stopsLayer);
+          stopMarkersByName.set(s.name, dot);
+        }
+
+        for (const [name, marker] of stopMarkersByName.entries()) {
+          if (!seen.has(name)) {
+            stopsLayer.removeLayer(marker);
+            stopMarkersByName.delete(name);
+          }
+        }
+      }
+
+      map.on('moveend zoomend', renderVisibleStops);
+
+      window.setStops = function (stops) {
+        if (!Array.isArray(stops)) return;
+        allStops = stops;
+        renderVisibleStops();
+      };
+
+      window.showStopDepartures = function (stopName, departures) {
+        const target = stopMarkersByName.get(stopName) || activeStopPopup;
+        if (!target) return;
+
+        if (!Array.isArray(departures) || departures.length === 0) {
+          target.setPopupContent(
+            `<div class="stop-popup">` +
+              `<div class="stop-popup-title">${escapeHtml(stopName)}</div>` +
+              `<div class="stop-note">Brak najbliższych odjazdów LIVE z tego przystanku.</div>` +
+            `</div>`
+          );
+          if (!target.isPopupOpen()) target.openPopup();
+          return;
+        }
+
+        const uniqueLines = new Map();
+        for (let i = 0; i < departures.length; i++) {
+          const d = departures[i];
+          if (!uniqueLines.has(d.line)) {
+            uniqueLines.set(d.line, !!d.isTram);
+          }
+        }
+
+        let chipsHtml = '';
+        for (const [line, isTram] of uniqueLines.entries()) {
+          chipsHtml += `<span class="stop-line-chip ${isTram ? 'tram' : 'bus'}">${escapeHtml(line)}</span>`;
+        }
+
+        let rowsHtml = '';
+        for (let i = 0; i < departures.length; i++) {
+          const d = departures[i];
+          const minText = d.minutes === 0 ? 'Teraz' : `za ${d.minutes} min`;
+          const tripArg = escapeHtml(d.tripId || '');
+          const vehArg = escapeHtml(d.vehicleId || '');
+          const lineArg = escapeHtml(d.line || '');
+          rowsHtml +=
+            `<div class="stop-dep-row" data-trip="${tripArg}" data-veh="${vehArg}" data-line="${lineArg}">` +
+              `<div class="stop-dep-left">` +
+                `<span class="stop-line-chip ${d.isTram ? 'tram' : 'bus'}">${escapeHtml(d.line)}</span>` +
+                `<span class="stop-dep-dir">${escapeHtml(d.direction || d.type || '')}</span>` +
+              `</div>` +
+              `<div class="stop-dep-time">${minText}<span class="stop-dep-sub">${escapeHtml(d.time)}</span></div>` +
+            `</div>`;
+        }
+
+        target.setPopupContent(
+          `<div class="stop-popup">` +
+            `<div class="stop-popup-title">${escapeHtml(stopName)}</div>` +
+            `<div class="stop-lines-bar">${chipsHtml}</div>` +
+            `<div class="stop-dep-list">${rowsHtml}</div>` +
+            `<div class="stop-note" id="stop-jump-note">Kliknij kurs, aby przeskoczyć do pojazdu na mapie.</div>` +
+          `</div>`
+        );
+
+        if (!target.isPopupOpen()) target.openPopup();
+
+        setTimeout(() => {
+          const popupEl = target.getPopup()?.getElement();
+          if (!popupEl) return;
+          popupEl.querySelectorAll('.stop-dep-row').forEach((row) => {
+            row.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              window.jumpToVehicle(
+                row.getAttribute('data-trip') || '',
+                row.getAttribute('data-veh') || '',
+                row.getAttribute('data-line') || ''
+              );
+            });
+          });
+        }, 0);
+      };
+
+      window.jumpToVehicle = function (tripId, vehicleId, line) {
+        let match = null;
+
+        if (tripId) {
+          for (const m of markersById.values()) {
+            if (m._vehData && m._vehData.tripId === tripId) {
+              match = m;
+              break;
+            }
+          }
+        }
+
+        if (!match && vehicleId) {
+          for (const m of markersById.values()) {
+            if (m._vehData && m._vehData.vehicleId === vehicleId) {
+              match = m;
+              break;
+            }
+          }
+        }
+
+        if (!match && line) {
+          let bestDist = Infinity;
+          const refLat = activeStopCoords ? activeStopCoords.lat : map.getCenter().lat;
+          const refLon = activeStopCoords ? activeStopCoords.lon : map.getCenter().lng;
+          for (const m of markersById.values()) {
+            const d = m._vehData;
+            if (!d || String(d.line).toLowerCase() !== String(line).toLowerCase()) continue;
+            const dist = Math.pow(d.lat - refLat, 2) + Math.pow(d.lon - refLon, 2);
+            if (dist < bestDist) {
+              bestDist = dist;
+              match = m;
+            }
+          }
+        }
+
+        if (match) {
+          const d = match._vehData;
+          const prev = selectedId;
+          selectedId = d.id;
+          pendingFocusId = null;
+          updateSelectionClasses(prev, selectedId);
+          map.setView([d.lat, d.lon], Math.max(map.getZoom(), 16), { animate: true });
+          match.openPopup();
+          return;
+        }
+
+        const latParam = activeStopCoords ? activeStopCoords.lat : '';
+        const lonParam = activeStopCoords ? activeStopCoords.lon : '';
+        window.location.href =
+          'app://jump?tripId=' + encodeURIComponent(tripId || '') +
+          '&vehicleId=' + encodeURIComponent(vehicleId || '') +
+          '&line=' + encodeURIComponent(line || '') +
+          '&lat=' + encodeURIComponent(latParam) +
+          '&lon=' + encodeURIComponent(lonParam);
+      };
+
+      window.showJumpNotFound = function () {
+        const note = document.getElementById('stop-jump-note');
+        if (note) {
+          note.className = 'stop-note warn';
+          note.textContent = 'Ten pojazd nie nadaje jeszcze pozycji GPS LIVE.';
+        }
+      };
+
       window.setTheme = function (isDark) {
         document.body.classList.toggle('dark', !!isDark);
+        renderVisibleStops();
       };
 
       window.resetView = function () {

@@ -132,6 +132,7 @@
                 StrokeThickness="1.5"
                 StrokeShape="RoundRectangle 12">
             <WebView x:Name="MapaWebView"
+                     Navigating="MapaWebView_Navigating"
                      Navigated="MapaWebView_Navigated" />
         </Border>
 
